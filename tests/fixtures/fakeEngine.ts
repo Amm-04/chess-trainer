@@ -14,6 +14,10 @@ export class FakeEngine implements Engine {
     if (!lines) throw new Error(`FakeEngine: unknown FEN ${fen}`);
     return lines;
   }
+  async bestMove(fen: string, opts: AnalyseOptions, signal?: AbortSignal): Promise<string | null> {
+    const lines = await this.analyse(fen, opts, undefined, signal);
+    return lines[0]?.pv[0] ?? null;
+  }
   setOption(): void {}
   newGame(): void {}
   dispose(): void {}

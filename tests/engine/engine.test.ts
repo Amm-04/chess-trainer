@@ -55,6 +55,45 @@ describe('StockfishEngine', () => {
     expect(w.sent).toContain('go depth 10');
   });
 
+  test('every analysis search sets full strength (Skill Level 20) before go', async () => {
+    const { w, engine } = make();
+    await engine.analyse(START_FEN, { depth: 5 });
+    await engine.analyse(FEN_B, { depth: 5 });
+    const skills = w.sent.filter(m => m.startsWith('setoption name Skill Level'));
+    expect(skills).toEqual(['setoption name Skill Level value 20', 'setoption name Skill Level value 20']);
+    const firstGo = w.sent.findIndex(m => m.startsWith('go'));
+    expect(w.sent.indexOf('setoption name Skill Level value 20')).toBeLessThan(firstGo);
+  });
+
+  test('bestMove sends the requested skill and resolves with the bestmove UCI', async () => {
+    const { w, engine } = make();
+    const uci = await engine.bestMove(START_FEN, { depth: 10, skill: 14 });
+    expect(uci).toBe('e2e4');
+    expect(w.sent).toContain('setoption name Skill Level value 14');
+    expect(w.sent).toContain('go depth 10');
+    // a later analysis goes back to full strength
+    await engine.analyse(START_FEN, { depth: 5 });
+    expect(w.sent.filter(m => m.startsWith('setoption name Skill Level')).at(-1))
+      .toBe('setoption name Skill Level value 20');
+  });
+
+  test('bestMove is queued and abortable like analyse', async () => {
+    const { w, engine } = make();
+    w.hold = true;
+    const p1 = engine.analyse(START_FEN, { depth: 5 });
+    const ac = new AbortController();
+    const p2 = engine.bestMove(FEN_B, { depth: 5 }, ac.signal);
+    const assertion = expect(p2).rejects.toMatchObject({ name: 'AbortError' });
+    await tick();
+    expect(w.sent.filter(m => m.startsWith('position'))).toEqual([`position fen ${START_FEN}`]);
+    w.finishSearch();
+    await p1;
+    await tick();
+    ac.abort();
+    w.finishSearch();
+    await assertion;
+  });
+
   test('converts to white POV using the FEN side to move', async () => {
     const { engine } = make();
     const lines = await engine.analyse(FEN_B, { depth: 5 });

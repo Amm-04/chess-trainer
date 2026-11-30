@@ -1,12 +1,21 @@
 import type { Color, EngineLine } from '../analysis/types';
 import { parseBestMove, parseInfo } from './uci';
 
-export interface AnalyseOptions { depth?: number; movetime?: number; multiPV?: number; infinite?: boolean }
+export interface AnalyseOptions {
+  depth?: number; movetime?: number; multiPV?: number; infinite?: boolean;
+  /** Stockfish "Skill Level" (0-20) for this search; defaults to 20 (full strength). */
+  skill?: number;
+}
 
 export interface Engine {
   /** Resolves with final lines (sorted by multipv). Rejects with AbortError when aborted. */
   analyse(fen: string, opts: AnalyseOptions, onUpdate?: (lines: EngineLine[]) => void,
           signal?: AbortSignal): Promise<EngineLine[]>;
+  /**
+   * Resolves with the engine's `bestmove` (UCI; null if none), which is where Skill Level takes
+   * effect. Same queueing and abort semantics as analyse.
+   */
+  bestMove(fen: string, opts: AnalyseOptions, signal?: AbortSignal): Promise<string | null>;
   setOption(name: string, value: string | number): void;
   newGame(): void;
   dispose(): void;
@@ -107,17 +116,23 @@ export class StockfishEngine implements Engine {
           signal?: AbortSignal): Promise<EngineLine[]> {
     const dead = this.deadError();
     if (dead) return Promise.reject(dead);
-    return this.enqueue(() => this.runSearch(fen, opts, onUpdate, signal));
+    return this.enqueue(() => this.runSearch(fen, opts, onUpdate, signal)).then(r => r.lines);
+  }
+
+  bestMove(fen: string, opts: AnalyseOptions, signal?: AbortSignal): Promise<string | null> {
+    const dead = this.deadError();
+    if (dead) return Promise.reject(dead);
+    return this.enqueue(() => this.runSearch(fen, opts, undefined, signal)).then(r => r.bestMove);
   }
 
   private runSearch(fen: string, opts: AnalyseOptions, onUpdate?: (lines: EngineLine[]) => void,
-                    signal?: AbortSignal): Promise<EngineLine[]> {
+                    signal?: AbortSignal): Promise<{ lines: EngineLine[]; bestMove: string | null }> {
     if (signal?.aborted) return Promise.reject(abortError());
     const side: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w';
     const byPv = new Map<number, EngineLine>();
     const sorted = () => [...byPv.values()].sort((a, b) => a.multipv - b.multipv);
 
-    return new Promise<EngineLine[]>((resolve, reject) => {
+    return new Promise<{ lines: EngineLine[]; bestMove: string | null }>((resolve, reject) => {
       let aborted = false;
       let lastEmit = 0;
       let dirty = false;
@@ -137,7 +152,7 @@ export class StockfishEngine implements Engine {
           cleanup();
           if (aborted) { reject(abortError()); return; }
           if (dirty) onUpdate?.(sorted());
-          resolve(sorted());
+          resolve({ lines: sorted(), bestMove: best });
           return;
         }
         const info = parseInfo(line, side);
@@ -155,6 +170,8 @@ export class StockfishEngine implements Engine {
         }
       };
 
+      // set per search so a weakened Play search never leaks into a later analysis
+      this.send(`setoption name Skill Level value ${opts.skill ?? 20}`);
       this.send(`setoption name MultiPV value ${opts.multiPV ?? 1}`);
       this.send(`position fen ${fen}`);
       if (opts.infinite) this.send('go infinite');

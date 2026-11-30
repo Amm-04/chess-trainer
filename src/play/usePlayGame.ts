@@ -94,10 +94,18 @@ export function usePlayGame(engine: Engine) {
     const fen = chess.current!.fen();
     setThinking(true);
     try {
-      engine.setOption('Skill Level', settings.skill);
-      const lines = await engine.analyse(fen, { depth: settings.depth, multiPV: settings.multiPV }, undefined, ctrl.signal);
+      let uci: string | null;
+      if (settings.multiPV <= 1) {
+        // Skill Level only affects Stockfish's bestmove, so single-line levels ask for it directly
+        uci = await engine.bestMove(fen, { depth: settings.depth, skill: settings.skill }, ctrl.signal);
+      } else {
+        // multi-line levels: a full-strength search, then the random-move chance or a weighted
+        // pick among the top lines
+        const lines = await engine.analyse(fen, { depth: settings.depth, multiPV: settings.multiPV }, undefined, ctrl.signal);
+        uci = pickEngineMove(fen, lines, settings);
+      }
       if (gen.current !== myGen) return;
-      const uci = pickEngineMove(fen, lines, settings);
+      if (!uci) throw new EngineError('The chess engine returned no move.');
       chess.current!.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       setThinking(false);
       refresh();

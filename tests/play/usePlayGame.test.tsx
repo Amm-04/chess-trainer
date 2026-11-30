@@ -19,14 +19,19 @@ const line = (uci: string): EngineLine => ({ multipv: 1, depth: 1, eval: { cp: 0
 /** Engine that plays a fixed list of UCI moves, or defers to `handler`. */
 class ScriptedEngine implements Engine {
   options: [string, string | number][] = [];
-  calls: { fen: string; opts: AnalyseOptions }[] = [];
+  calls: { kind: 'analyse' | 'bestMove'; fen: string; opts: AnalyseOptions }[] = [];
   handler?: (signal?: AbortSignal) => Promise<EngineLine[]>;
   private i = 0;
   constructor(private script: string[] = []) {}
   async analyse(fen: string, opts: AnalyseOptions, _u?: unknown, signal?: AbortSignal) {
-    this.calls.push({ fen, opts });
+    this.calls.push({ kind: 'analyse', fen, opts });
     if (this.handler) return this.handler(signal);
     return [line(this.script[this.i++])];
+  }
+  async bestMove(fen: string, opts: AnalyseOptions, signal?: AbortSignal) {
+    this.calls.push({ kind: 'bestMove', fen, opts });
+    if (this.handler) return (await this.handler(signal))[0]?.pv[0] ?? null;
+    return this.script[this.i++];
   }
   setOption(n: string, v: string | number) { this.options.push([n, v]); }
   newGame() {}
@@ -46,11 +51,30 @@ describe('usePlayGame', () => {
     expect(ok).toBe(true);
     await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
     expect(result.current.thinking).toBe(false);
-    expect(engine.options).toContainEqual(['Skill Level', 20]);
-    expect(engine.calls[0].opts).toEqual({ depth: 18, multiPV: 1 });
+    expect(engine.calls[0]).toMatchObject({ kind: 'bestMove', opts: { depth: 18, skill: 20 } });
+    expect(engine.options).toEqual([]);
     act(() => result.current.undo());
     expect(result.current.history).toEqual([]);
     expect(result.current.userMove('e2', 'e5')).toBe(false);
+  });
+
+  test('level 8 asks the engine for its bestmove at Skill Level 14', async () => {
+    const engine = new ScriptedEngine(['e7e5']);
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 8));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
+    expect(engine.calls).toEqual([{ kind: 'bestMove', fen: expect.any(String), opts: { depth: 10, skill: 14 } }]);
+    expect(engine.options).toEqual([]);
+  });
+
+  test('a multi-line level analyses at full strength and picks among the lines', async () => {
+    const engine = new ScriptedEngine(['e7e5']);
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 5));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
+    expect(engine.calls).toEqual([{ kind: 'analyse', fen: expect.any(String), opts: { depth: 5, multiPV: 2 } }]);
   });
 
   test('engine plays first when user is Black; undo keeps its first move', async () => {

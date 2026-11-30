@@ -23,6 +23,7 @@ class ScriptedEngine implements Engine {
   private i = 0;
   constructor(private script: string[]) {}
   async analyse() { return [line(this.script[this.i++])]; }
+  async bestMove() { return this.script[this.i++]; }
   setOption() {}
   newGame() {}
   dispose() {}

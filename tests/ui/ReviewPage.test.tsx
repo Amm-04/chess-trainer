@@ -55,6 +55,9 @@ class ControlledEngine implements Engine {
       else void Promise.resolve().then(go);
     });
   }
+  async bestMove(fen: string, opts: AnalyseOptions, signal?: AbortSignal): Promise<string | null> {
+    return (await this.analyse(fen, opts, undefined, signal))[0]?.pv[0] ?? null;
+  }
   release() { this.limit = Infinity; this.waiting.splice(0).forEach(go => go()); }
   setOption(): void {}
   newGame(): void {}
