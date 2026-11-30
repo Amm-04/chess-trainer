@@ -230,9 +230,13 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   return { motif: 'positional', why: main ? `${fallback} Its main line is: ${main}.` : fallback };
 }
 
-/** True when `uci` (from `fen`) captures on the square where `previous` just captured a piece. */
-function recaptures(fen: string, uci: string, previous?: ExplainOptions['previous']): boolean {
-  if (!previous || !capturedOnReply(previous.fenBefore, previous.uci)) return false;
+/**
+ * True when `uci` (from `fen`) recaptures on the square where `previous` just took one of the mover's
+ * pieces, and the gain does not exceed that lost piece's value (otherwise it is more than a win-back).
+ */
+function recaptures(fen: string, uci: string, gain: number, previous?: ExplainOptions['previous']): boolean {
+  const lost = previous ? capturedOnReply(previous.fenBefore, previous.uci) : null;
+  if (!previous || !lost || gain > PIECE_VALUE[lost.piece]) return false;
   return capturedOnReply(fen, uci) !== null && uciToSquares(uci).to === uciToSquares(previous.uci).to;
 }
 
@@ -262,7 +266,7 @@ function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice, previous?:
   }
 
   if (gain >= 1) {
-    const wins = recaptures(m.fenBefore, best.pv[0], previous) ? 'wins back' : 'wins';
+    const wins = recaptures(m.fenBefore, best.pv[0], gain, previous) ? 'wins back' : 'wins';
     return `${head}It ${wins} ${points(gain)} of material: ${sanLine(m.fenBefore, shown)}.`;
   }
 

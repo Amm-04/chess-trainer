@@ -29,6 +29,11 @@ describe('better clause: recapture', () => {
     expect(explain(SKIPPED_RECAPTURE, { ...P, previous: { uci: 'c6e5', fenBefore: PREV_FEN_QUIET } }).better)
       .toBe('Better was Nxe5 (+0.1). It wins 3 points of material: Nxe5 Kb7.'));
 
+  test('winning more than the piece just lost says "wins", not "wins back"', () =>
+    // the previous capture took only a pawn, but the recapture gains a knight (3 points)
+    expect(explain(SKIPPED_RECAPTURE, { ...P, previous: { uci: 'c6e5', fenBefore: 'k7/8/2n5/4P3/8/5N2/8/K7 b - - 0 1' } }).better)
+      .toBe('Better was Nxe5 (+0.1). It wins 3 points of material: Nxe5 Kb7.'));
+
   test('without a previous move it "wins"', () =>
     expect(explain(SKIPPED_RECAPTURE, P).better)
       .toBe('Better was Nxe5 (+0.1). It wins 3 points of material: Nxe5 Kb7.'));

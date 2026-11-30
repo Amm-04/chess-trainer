@@ -26,4 +26,4 @@ export interface GameAnalysis {
   counts: Record<Color, Record<MoveLabel, number>>;
 }
 
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
