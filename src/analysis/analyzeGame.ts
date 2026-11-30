@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { START_FEN } from '../chess/notation';
+import { EngineError } from '../engine/engine';
 import type { Engine } from '../engine/engine';
 import type { Explanation } from '../explain/types';
 import { ANALYSIS_VERSION } from './types';
@@ -42,8 +43,9 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
   }
   const total = fens.length;
   const results: PositionResult[] = [];
+  const explained = new Map<number, Explanation | undefined>();
 
-  const build = (final: boolean): GameAnalysis => {
+  const build = (final = false): GameAnalysis => {
     const built: AnalyzedMove[] = [];
     const perColor: Record<Color, number[]> = { w: [], b: [] };
     const counts = { w: emptyCounts(), b: emptyCounts() };
@@ -68,12 +70,11 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
         // Task 6 wires the real material gain of the best line
         missedWin: bestLine ? isMissedWin(bestLine, { evalAfter: after.eval }, color, 0) : false,
       });
-    }
-    if (final && opts.explainer) {
-      for (const m of built) {
-        if (m.label === 'inaccuracy' || m.label === 'mistake' || m.label === 'blunder') {
-          m.explanation = opts.explainer(m, built);
-        }
+      const m = built[built.length - 1];
+      if (opts.explainer && (label === 'inaccuracy' || label === 'mistake' || label === 'blunder')) {
+        // computed once, as soon as both positions of the move are known
+        if (!explained.has(i)) explained.set(i, opts.explainer(m, built));
+        m.explanation = explained.get(i);
       }
     }
     return {
@@ -95,12 +96,13 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
         const side = pos.turn();
         const multiPV = input.userColor === null || input.userColor === side ? 3 : 1;
         const lines = await engine.analyse(fens[i], { depth: opts.depth, multiPV }, undefined, opts.signal);
-        results.push({ eval: lines[0]?.eval ?? { cp: 0 }, lines });
+        if (lines.length === 0) throw new EngineError('The chess engine returned no analysis.');
+        results.push({ eval: lines[0].eval, lines });
       }
-      opts.onProgress?.(build(false), i + 1, total);
+      opts.onProgress?.(build(), i + 1, total);
     }
   } catch (e) {
-    if ((e as { name?: string })?.name === 'AbortError') opts.onProgress?.(build(false), results.length, total);
+    if ((e as { name?: string })?.name === 'AbortError') opts.onProgress?.(build(), results.length, total);
     throw e;
   }
   return build(true);

@@ -128,4 +128,28 @@ describe('analyzeGame', () => {
     expect(a.moves[5].explanation?.cost).toBe('c');
     expect(a.moves[0].explanation).toBeUndefined();
   });
+
+  test('explanations appear in mid-game snapshots and explainer runs once per explained move', async () => {
+    const { fake } = fixture();
+    let calls = 0;
+    const snaps: GameAnalysis[] = [];
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' }, fake, {
+      depth: 10,
+      explainer: () => { calls++; return { motif: 'positional', cost: 'c', why: 'w', better: 'b', arrows: [] }; },
+      onProgress: p => snaps.push(p),
+    });
+    // snapshot after position 6 is analysed holds moves 0..5, including the Nf6 blunder
+    const mid = snaps[6];
+    expect(mid.complete).toBe(false);
+    expect(mid.moves[5].label).toBe('blunder');
+    expect(mid.moves[5].explanation?.cost).toBe('c');
+    expect(a.moves[5].explanation?.cost).toBe('c');
+    expect(calls).toBe(1);
+  });
+
+  test('non-terminal position with no engine lines throws EngineError', async () => {
+    const engine = { analyse: async () => [] } as unknown as Engine;
+    await expect(analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'w' }, engine, { depth: 10 }))
+      .rejects.toMatchObject({ name: 'EngineError', message: 'The chess engine returned no analysis.' });
+  });
 });
