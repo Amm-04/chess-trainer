@@ -1,0 +1,14 @@
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/mWVsAAAA"]
+[GameId "mWVsAAAA"]
+[Date "2026.11.30"]
+[UTCDate "2026.11.30"]
+[White "gamma_test"]
+[Black "Delta_Test"]
+[Result "1-0"]
+[Variant "Standard"]
+[TimeControl "300+0"]
+[WhiteElo "1500"]
+[BlackElo "1480"]
+
+1. e4 { [%clk 0:05:00] } e5 $1 2. Nf3 (2. f4 exf4) 2... Nc6 3. Bb5 a6 1-0

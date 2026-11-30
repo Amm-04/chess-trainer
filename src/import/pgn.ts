@@ -1,0 +1,171 @@
+import { Chess } from 'chess.js';
+import type { Color } from '../analysis/types';
+
+export type Site = 'chess.com' | 'lichess' | 'other';
+
+export interface ImportedGame {
+  id: string; site: Site; white: string; black: string; result: string;
+  date: string; timeControl?: string; whiteElo?: string; blackElo?: string;
+  sanMoves: string[]; pgn: string; importedAt: number; source: 'paste' | 'file' | 'fetch' | 'play';
+}
+
+const TAG_LINE = /^\s*\[\s*(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$/;
+const GENERIC_ERROR = "Couldn't read this as a chess game.";
+
+/** Split a multi-game PGN export into one string per game. */
+export function splitPgn(text: string): string[] {
+  const lines = text.replace(/\r\n?/g, '\n').trim().split('\n');
+  const games: string[] = [];
+  let cur: string[] = [];
+  let hasMoves = false;
+  const flush = () => {
+    const g = cur.join('\n').trim();
+    if (g) games.push(g);
+    cur = []; hasMoves = false;
+  };
+  for (const line of lines) {
+    const isTag = TAG_LINE.test(line);
+    if (isTag && hasMoves) flush();
+    if (!isTag && line.trim()) hasMoves = true;
+    cur.push(line);
+  }
+  flush();
+  return games;
+}
+
+function parseHeaders(pgn: string): { headers: Record<string, string>; movetext: string } {
+  const headers: Record<string, string> = {};
+  const body: string[] = [];
+  for (const line of pgn.split('\n')) {
+    const m = TAG_LINE.exec(line);
+    if (m) headers[m[1]] = m[2].replace(/\\(["\\])/g, '$1');
+    else body.push(line);
+  }
+  return { headers, movetext: body.join('\n') };
+}
+
+function stripVariations(s: string): string {
+  let depth = 0;
+  let out = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    else if (ch === ')') { if (depth > 0) depth--; }
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+/** Remove comments, variations, NAGs, move numbers and the result token; return bare SAN tokens. */
+function movetextTokens(movetext: string): string[] {
+  const noComments = movetext.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+  return stripVariations(noComments)
+    .replace(/\$\d+/g, ' ')
+    .replace(/\d+\s*\.(\.\.)?/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t))
+    .map((t) => t.replace(/[!?]+$/, ''))
+    .filter(Boolean);
+}
+
+function replay(movetext: string): { san: string[] } | { error: string } {
+  const chess = new Chess();
+  const tokens = movetextTokens(movetext);
+  for (const t of tokens) {
+    try {
+      chess.move(t);
+    } catch {
+      const n = Math.floor(chess.history().length / 2) + 1;
+      return { error: `illegal move '${t}' at move ${n}` };
+    }
+  }
+  return { san: chess.history() };
+}
+
+function hash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+function lastSegment(url: string): string {
+  return url.split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop() ?? '';
+}
+
+function detectSite(site: string): Site {
+  const s = site.toLowerCase();
+  if (s.includes('chess.com')) return 'chess.com';
+  if (s.includes('lichess.org')) return 'lichess';
+  return 'other';
+}
+
+export function parseGame(pgn: string, source: ImportedGame['source']): { game: ImportedGame } | { error: string } {
+  const { headers: h, movetext } = parseHeaders(pgn.replace(/\r\n?/g, '\n').trim());
+
+  const variant = (h.Variant ?? 'Standard').toLowerCase();
+  if ((variant !== 'standard' && variant !== 'chess') || h.SetUp === '1' || h.FEN !== undefined) {
+    return { error: 'Skipped: non-standard start position or variant' };
+  }
+
+  let san: string[] | undefined;
+  const r = replay(movetext);
+  if ('san' in r) san = r.san;
+  else return { error: r.error };
+  if (san.length === 0) return { error: GENERIC_ERROR };
+
+  const site = detectSite(h.Site ?? '');
+  const white = h.White ?? '?';
+  const black = h.Black ?? '?';
+  const date = h.UTCDate ?? h.Date ?? '?';
+
+  let id: string | undefined;
+  if (h.GameId) id = `lichess:${h.GameId}`;
+  else if (site === 'lichess' && /^https?:\/\//i.test(h.Site ?? '')) {
+    const seg = lastSegment(h.Site);
+    if (seg) id = `lichess:${seg}`;
+  } else if (site === 'chess.com' && h.Link) {
+    const seg = lastSegment(h.Link);
+    if (seg) id = `chesscom:${seg}`;
+  }
+  id ??= `hash:${hash(`${white}|${black}|${date}|${san.join(' ')}`)}`;
+
+  return {
+    game: {
+      id, site, white, black, result: h.Result ?? '?', date,
+      timeControl: h.TimeControl, whiteElo: h.WhiteElo, blackElo: h.BlackElo,
+      sanMoves: san, pgn: pgn.replace(/\r\n?/g, '\n').trim(), importedAt: Date.now(), source,
+    },
+  };
+}
+
+export function importPgnText(
+  text: string,
+  source: ImportedGame['source'],
+): { games: ImportedGame[]; errors: { index: number; error: string }[] } {
+  const games: ImportedGame[] = [];
+  const errors: { index: number; error: string }[] = [];
+  const seen = new Set<string>();
+  splitPgn(text).forEach((pgn, index) => {
+    let r: ReturnType<typeof parseGame>;
+    try {
+      r = parseGame(pgn, source);
+    } catch {
+      r = { error: GENERIC_ERROR };
+    }
+    if ('error' in r) errors.push({ index, error: `Game ${index + 1}: ${r.error}` });
+    else if (!seen.has(r.game.id)) { seen.add(r.game.id); games.push(r.game); }
+  });
+  return { games, errors };
+}
+
+/** Which side the user played, by case-insensitive username match for the game's site. */
+export function userColor(g: ImportedGame, names: { chesscom?: string; lichess?: string }): Color | null {
+  const name = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : undefined;
+  const n = name?.trim().toLowerCase();
+  if (!n) return null;
+  if (g.white.toLowerCase() === n) return 'w';
+  if (g.black.toLowerCase() === n) return 'b';
+  return null;
+}

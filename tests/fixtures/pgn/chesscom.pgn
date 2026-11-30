@@ -1,0 +1,29 @@
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.11.29"]
+[Round "-"]
+[White "AlphaTest"]
+[Black "BetaTest"]
+[Result "1-0"]
+[WhiteElo "1200"]
+[BlackElo "1180"]
+[TimeControl "600"]
+[EndTime "10:00:00 PST"]
+[Termination "AlphaTest won by checkmate"]
+
+1. e4 {[%clk 0:09:59]} 1... e5 {[%clk 0:09:58]} 2. Bc4 {[%clk 0:09:50]} 2...
+Nc6 {[%clk 0:09:55]} 3. Qh5 {[%clk 0:09:40]} 3... Nf6 {[%clk 0:09:30]} 4. Qxf7#
+{[%clk 0:09:20]} 1-0
+
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.11.29"]
+[Round "-"]
+[White "BetaTest"]
+[Black "AlphaTest"]
+[Result "0-1"]
+[WhiteElo "1180"]
+[BlackElo "1200"]
+[TimeControl "600"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 0-1
