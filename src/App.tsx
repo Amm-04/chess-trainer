@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
 import ComingSoon from './ui/pages/ComingSoon';
+import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
+import SettingsPage from './ui/pages/SettingsPage';
 
 export type Page =
   | { name: 'play' }
@@ -40,9 +42,9 @@ export default function App() {
       </header>
       <main>
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
-        {page.name === 'library' && <ComingSoon title="Library" />}
+        {page.name === 'library' && <LibraryPage navigate={setPage} />}
         {page.name === 'review' && <ComingSoon title="Review" />}
-        {page.name === 'settings' && <ComingSoon title="Settings" />}
+        {page.name === 'settings' && <SettingsPage />}
       </main>
     </div>
   );
