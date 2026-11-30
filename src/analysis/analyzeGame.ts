@@ -1,0 +1,107 @@
+import { Chess } from 'chess.js';
+import { START_FEN } from '../chess/notation';
+import type { Engine } from '../engine/engine';
+import type { Explanation } from '../explain/types';
+import { ANALYSIS_VERSION } from './types';
+import type { AnalyzedMove, Color, Eval, EngineLine, GameAnalysis, MoveLabel } from './types';
+import { classify, gameAccuracy, isMissedWin, moveAccuracy, winPercent } from './winprob';
+
+export interface AnalyzeInput { gameId: string; startFen?: string; sanMoves: string[]; userColor: Color | null }
+
+export interface AnalyzeOptions {
+  depth: number;
+  explainer?: (m: AnalyzedMove, all: AnalyzedMove[]) => Explanation | undefined;
+  onProgress?: (partial: GameAnalysis, done: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+interface PositionResult { eval: Eval; lines: EngineLine[] }
+interface MoveSkeleton { san: string; uci: string; color: Color }
+
+const LABELS: MoveLabel[] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const emptyCounts = (): Record<MoveLabel, number> =>
+  Object.fromEntries(LABELS.map(l => [l, 0])) as Record<MoveLabel, number>;
+
+/** Terminal eval for checkmate/stalemate (only these skip the engine), else undefined. */
+function terminalEval(chess: Chess): Eval | undefined {
+  if (chess.isCheckmate()) return { mate: 0, matedSide: chess.turn() };
+  if (chess.isStalemate()) return { cp: 0 };
+  return undefined;
+}
+
+export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: AnalyzeOptions): Promise<GameAnalysis> {
+  const startFen = input.startFen ?? START_FEN;
+  const chess = new Chess(startFen);
+  const fens = [chess.fen()];
+  const moves: MoveSkeleton[] = [];
+  for (const san of input.sanMoves) {
+    const color = chess.turn();
+    const m = chess.move(san);
+    moves.push({ san: m.san, uci: m.from + m.to + (m.promotion ?? ''), color });
+    fens.push(chess.fen());
+  }
+  const total = fens.length;
+  const results: PositionResult[] = [];
+
+  const build = (final: boolean): GameAnalysis => {
+    const built: AnalyzedMove[] = [];
+    const perColor: Record<Color, number[]> = { w: [], b: [] };
+    const counts = { w: emptyCounts(), b: emptyCounts() };
+    for (let i = 0; i < moves.length && i + 1 < results.length; i++) {
+      const { color, san, uci } = moves[i];
+      const before = results[i];
+      const after = results[i + 1];
+      const winBefore = winPercent(before.eval, color);
+      const winAfter = winPercent(after.eval, color);
+      const winLoss = Math.max(0, winBefore - winAfter);
+      const bestLine = before.lines[0];
+      const label = classify({ playedUci: uci, bestUci: bestLine?.pv[0] ?? '', winLoss });
+      perColor[color].push(moveAccuracy(winBefore, winAfter));
+      counts[color][label]++;
+      built.push({
+        ply: i + 1, color, san, uci,
+        fenBefore: fens[i], fenAfter: fens[i + 1],
+        evalBefore: before.eval, evalAfter: after.eval,
+        bestLines: before.lines,
+        replyLine: after.lines[0],
+        label, winLoss,
+        // Task 6 wires the real material gain of the best line
+        missedWin: bestLine ? isMissedWin(bestLine, { evalAfter: after.eval }, color, 0) : false,
+      });
+    }
+    if (final && opts.explainer) {
+      for (const m of built) {
+        if (m.label === 'inaccuracy' || m.label === 'mistake' || m.label === 'blunder') {
+          m.explanation = opts.explainer(m, built);
+        }
+      }
+    }
+    return {
+      gameId: input.gameId, depth: opts.depth, version: ANALYSIS_VERSION, complete: final,
+      moves: built,
+      accuracy: { w: gameAccuracy(perColor.w), b: gameAccuracy(perColor.b) },
+      counts,
+    };
+  };
+
+  try {
+    for (let i = 0; i < total; i++) {
+      if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const pos = new Chess(fens[i]);
+      const terminal = terminalEval(pos);
+      if (terminal) {
+        results.push({ eval: terminal, lines: [] });
+      } else {
+        const side = pos.turn();
+        const multiPV = input.userColor === null || input.userColor === side ? 3 : 1;
+        const lines = await engine.analyse(fens[i], { depth: opts.depth, multiPV }, undefined, opts.signal);
+        results.push({ eval: lines[0]?.eval ?? { cp: 0 }, lines });
+      }
+      opts.onProgress?.(build(false), i + 1, total);
+    }
+  } catch (e) {
+    if ((e as { name?: string })?.name === 'AbortError') opts.onProgress?.(build(false), results.length, total);
+    throw e;
+  }
+  return build(true);
+}
