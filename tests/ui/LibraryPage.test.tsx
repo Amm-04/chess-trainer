@@ -45,6 +45,14 @@ describe('LibraryPage', () => {
     await waitFor(() => expect(within(screen.getByRole('list', { name: 'Games' })).getAllByRole('listitem')).toHaveLength(2));
   });
 
+  test('empty (aborted) games are reported as skipped, not as errors', async () => {
+    render(<LibraryPage navigate={vi.fn()} />);
+    await pasteAndImport(game('aaaaaaaa', 'alice_test', 'bob_test', '1-0', '1. e4 e5 2. Nf3') + '\n\n'
+      + game('bbbbbbbb', 'alice_test', 'bob_test', '*', ''));
+    expect(await screen.findByText('Imported 1 game (0 duplicates skipped). 1 empty game skipped.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Import errors' })).not.toBeInTheDocument();
+  });
+
   test('re-importing reports singular duplicates', async () => {
     render(<LibraryPage navigate={vi.fn()} />);
     await pasteAndImport(game('aaaaaaaa', 'alice_test', 'bob_test', '1-0', '1. e4 e5 2. Nf3'));

@@ -62,6 +62,7 @@ function movetextTokens(movetext: string): string[] {
     .replace(/\$\d+/g, ' ')
     .replace(/\d+\s*\.(\.\.)?/g, ' ')
     .split(/\s+/)
+    .map((t) => t.replace(/^\.+/, '')) // standalone '...' (as in '12. ... Nc6') or '...Nc6'
     .filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t))
     .map((t) => t.replace(/[!?]+$/, ''))
     .filter(Boolean);
@@ -101,7 +102,10 @@ function detectSite(site: string): Site {
   return 'other';
 }
 
-export function parseGame(pgn: string, source: ImportedGame['source']): { game: ImportedGame } | { error: string } {
+/** `empty` marks a game with no moves at all (e.g. aborted), which importers skip quietly. */
+export function parseGame(
+  pgn: string, source: ImportedGame['source'],
+): { game: ImportedGame } | { error: string; empty?: true } {
   const { headers: h, movetext } = parseHeaders(pgn.replace(/\r\n?/g, '\n').trim());
 
   const variant = (h.Variant ?? 'Standard').toLowerCase();
@@ -113,7 +117,7 @@ export function parseGame(pgn: string, source: ImportedGame['source']): { game: 
   const r = replay(movetext);
   if ('san' in r) san = r.san;
   else return { error: r.error };
-  if (san.length === 0) return { error: GENERIC_ERROR };
+  if (san.length === 0) return { error: 'Skipped: the game has no moves', empty: true };
 
   const site = detectSite(h.Site ?? '');
   const white = h.White ?? '?';
@@ -143,10 +147,11 @@ export function parseGame(pgn: string, source: ImportedGame['source']): { game: 
 export function importPgnText(
   text: string,
   source: ImportedGame['source'],
-): { games: ImportedGame[]; errors: { index: number; error: string }[] } {
+): { games: ImportedGame[]; errors: { index: number; error: string }[]; empty: number } {
   const games: ImportedGame[] = [];
   const errors: { index: number; error: string }[] = [];
   const seen = new Set<string>();
+  let empty = 0;
   splitPgn(text).forEach((pgn, index) => {
     let r: ReturnType<typeof parseGame>;
     try {
@@ -154,10 +159,11 @@ export function importPgnText(
     } catch {
       r = { error: GENERIC_ERROR };
     }
-    if ('error' in r) errors.push({ index, error: `Game ${index + 1}: ${r.error}` });
+    if ('error' in r && r.empty) empty++;
+    else if ('error' in r) errors.push({ index, error: `Game ${index + 1}: ${r.error}` });
     else if (!seen.has(r.game.id)) { seen.add(r.game.id); games.push(r.game); }
   });
-  return { games, errors };
+  return { games, errors, empty };
 }
 
 /** Which side the user played, by case-insensitive username match for the game's site. */

@@ -25,17 +25,20 @@ export default function ImportPanel({ settings, onImported }: Props) {
   async function run(texts: string[], source: Source) {
     let added = 0;
     let dups = 0;
+    let empty = 0;
     const errs: string[] = [];
     for (const t of texts) {
       const r = importPgnText(t, source);
       // importPgnText drops in-batch duplicates silently; count them from the difference.
-      const batchDups = splitPgn(t).length - r.games.length - r.errors.length;
+      const batchDups = splitPgn(t).length - r.games.length - r.errors.length - r.empty;
       const saved = await saveGames(r.games);
       added += saved.added;
       dups += saved.duplicates + batchDups;
+      empty += r.empty;
       errs.push(...r.errors.map(e => e.error));
     }
-    setMessage(`Imported ${plural(added, 'game', 'games')} (${plural(dups, 'duplicate', 'duplicates')} skipped)`);
+    setMessage(`Imported ${plural(added, 'game', 'games')} (${plural(dups, 'duplicate', 'duplicates')} skipped)`
+      + (empty > 0 ? `. ${plural(empty, 'empty game', 'empty games')} skipped.` : ''));
     setErrors(errs);
     onImported();
   }

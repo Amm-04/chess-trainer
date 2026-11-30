@@ -71,6 +71,10 @@ describe('parseGame', () => {
     const r = parseGame(ILLEGAL, 'paste') as { error: string };
     expect(r.error).toBe("illegal move 'Qxf9' at move 3");
   });
+  test('black move numbers written "12. ... Nc6" or "2. ...Nc6" are accepted', () => {
+    expect(ok('1. e4 e5 2. Nf3 2. ... Nc6 3. Bb5 *').sanMoves).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']);
+    expect(ok('1. e4 1. ...e5 2. Nf3 *').sanMoves).toEqual(['e4', 'e5', 'Nf3']);
+  });
   test('site other, date prefers UTCDate', () => {
     const g = ok('[Site "Club"]\n[Date "2020.01.01"]\n[UTCDate "2020.02.02"]\n\n1. e4 *');
     expect(g.site).toBe('other');
@@ -90,6 +94,13 @@ describe('importPgnText', () => {
     const r = importPgnText('hello', 'paste');
     expect(r.errors).toHaveLength(1);
     expect(r.games).toHaveLength(0);
+  });
+  test('games with no moves (aborted) are counted as empty, not errors', () => {
+    const aborted = '[White "a"]\n[Black "b"]\n[Result "*"]\n\n*';
+    const r = importPgnText([GOOD, aborted, aborted.replace('"a"', '"c"')].join('\n\n'), 'paste');
+    expect(r.games).toHaveLength(1);
+    expect(r.errors).toEqual([]);
+    expect(r.empty).toBe(2);
   });
   test('same game imported twice has same id and is de-duplicated', () => {
     const r = importPgnText(GOOD + '\n\n' + GOOD, 'paste');
