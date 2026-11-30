@@ -51,6 +51,9 @@ function moveArrows(m: AnalyzedMove, useExplanation: boolean): Arrow[] {
   return out;
 }
 
+/** A cached analysis is usable only if it was made for the same side (older ones lack the field). */
+const sameSide = (a: GameAnalysis, c: Color | null) => a.userColor === undefined || a.userColor === c;
+
 function squaresOf(uci: string | undefined): Partial<Record<Square, Highlight>> {
   if (!uci) return {};
   const { from, to } = uciToSquares(uci);
@@ -73,6 +76,9 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
   const cancelRef = useRef<(() => void) | null>(null);
 
   const startRun = (g: ImportedGame) => {
+    // The analysis board holds the shared engine with an endless search; close it first.
+    setTryFen(null);
+    setLine(null);
     setPhase('running');
     setAnalysis(null);
     setError(null);
@@ -90,12 +96,13 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       const c = userColor(g, settings.usernames);
       setGame(g);
       setColor(c);
-      setAnalysis(cached ?? null);
+      const usable = cached && (c === null || sameSide(cached, c)) ? cached : null; // side unknown: checked on choice
+      setAnalysis(usable);
       setPly(0);
       setLine(null);
       setTryFen(null);
       if (!c) setPhase('needColor');
-      else if (cached) setPhase('idle');
+      else if (usable) setPhase('idle');
       else startRun(g);
     }).catch((e: unknown) => {
       if (!alive) return;
@@ -123,8 +130,8 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       signal: ctrl.signal,
       explainer: m => explain(m, { perspective: m.color === color ? 'you' : 'opponent' }),
       onProgress: (a, done, total) => {
-        if (!live()) return;
         latest = a;
+        if (!live()) return;
         setAnalysis(a);
         setProgress({ done, total });
       },
@@ -134,11 +141,10 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       setPhase('idle');
       void save(a);
     }, (e: unknown) => {
+      // Keep the finished plies (cancel, leaving the page or an engine failure).
+      if (latest && latest.moves.length > 0) void save(latest);
       if ((e as { name?: string })?.name === 'AbortError' || ctrl.signal.aborted) {
-        if (cancelled) {
-          setPhase('idle');
-          if (latest) void save(latest);
-        }
+        if (cancelled) setPhase('idle');
         return;
       }
       setError(e instanceof Error ? e.message : 'The chess engine failed.');
@@ -189,7 +195,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
   if (phase === 'needColor' || !color) {
     const choose = (c: Color) => {
       setColor(c);
-      if (analysis) setPhase('idle');
+      if (analysis && sameSide(analysis, c)) setPhase('idle');
       else startRun(game);
     };
     return (

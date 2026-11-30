@@ -1,6 +1,5 @@
 import type { AnalyzedMove, Color } from '../../analysis/types';
 import { numberedMoves, uciToSan } from '../../chess/notation';
-import { evalText } from '../../explain/ruleExplainer';
 import { whiteEvalText } from './EvalGraph';
 import { LABEL_INFO } from './MoveList';
 
@@ -59,17 +58,17 @@ function Assessment({ m, showExplanation }: { m: AnalyzedMove; showExplanation: 
         </p>
       );
     }
-    return <p>Evaluation: {whiteEvalText(m.evalBefore)} → {whiteEvalText(m.evalAfter)}.</p>;
+    return <p>Evaluation (White's view): {whiteEvalText(m.evalBefore)} → {whiteEvalText(m.evalAfter)}.</p>;
   }
   if (m.label === 'best') {
-    return <p>This is the engine's top move. Evaluation: {whiteEvalText(m.evalAfter)}.</p>;
+    return <p>This is the engine's top move. Evaluation (White's view): {whiteEvalText(m.evalAfter)}.</p>;
   }
   const best = m.bestLines[0];
   const bestSan = best?.pv[0] ? safeSan(m.fenBefore, best.pv[0]) : null;
   return (
     <p>
-      A good move. Evaluation: {whiteEvalText(m.evalAfter)}.
-      {best && bestSan && ` The engine slightly preferred ${bestSan} (${evalText(best.eval, m.color)}).`}
+      A good move. Evaluation (White's view): {whiteEvalText(m.evalAfter)}.
+      {best && bestSan && ` The engine slightly preferred ${bestSan} (${whiteEvalText(best.eval)}).`}
     </p>
   );
 }

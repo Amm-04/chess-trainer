@@ -80,7 +80,7 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
       }
     }
     return {
-      gameId: input.gameId, depth: opts.depth, version: ANALYSIS_VERSION, complete: final,
+      gameId: input.gameId, depth: opts.depth, version: ANALYSIS_VERSION, complete: final, userColor: input.userColor,
       moves: built,
       accuracy: { w: gameAccuracy(perColor.w), b: gameAccuracy(perColor.b) },
       counts,

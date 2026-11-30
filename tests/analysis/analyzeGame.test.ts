@@ -52,6 +52,7 @@ describe('analyzeGame', () => {
     expect(a.complete).toBe(true);
     expect(a.version).toBe(ANALYSIS_VERSION);
     expect(a.depth).toBe(10);
+    expect(a.userColor).toBe('b');
   });
 
   test('multipv 3 only on user turns', async () => {

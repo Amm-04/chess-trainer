@@ -30,6 +30,7 @@ class ControlledEngine implements Engine {
   aborts = 0;
   limit = Infinity;
   fail: Error | null = null;
+  failAfter = 0; // `fail` applies only to calls after this many
   private waiting: (() => void)[] = [];
   constructor(private map: Map<string, EngineLine[]>) {}
 
@@ -46,7 +47,7 @@ class ControlledEngine implements Engine {
         const lines = this.map.get(fen);
         if (opts.infinite && lines) { onUpdate?.(lines); return; }
         signal?.removeEventListener('abort', onAbort);
-        if (this.fail) reject(this.fail);
+        if (this.fail && n > this.failAfter) reject(this.fail);
         else if (lines) resolve(lines);
         else reject(new Error(`unknown FEN ${fen}`));
       };
@@ -117,7 +118,7 @@ describe('ReviewPage', () => {
     expect(within(summary).getByText('Opponent (White)')).toBeInTheDocument();
   });
 
-  test('unmount aborts analysis and saves nothing', async () => {
+  test('unmount aborts analysis and keeps the finished plies', async () => {
     setUsername('bob_test');
     const engine = new ControlledEngine(scholarFixture().map);
     engine.limit = 2;
@@ -126,8 +127,8 @@ describe('ReviewPage', () => {
     unmount();
     expect(engine.calls[2].signal?.aborted).toBe(true);
     expect(engine.aborts).toBe(1);
-    await new Promise(r => setTimeout(r, 20));
-    expect(await getAnalysis('g', 16)).toBeUndefined();
+    await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: false, userColor: 'b' }));
+    expect((await getAnalysis('g', 16))?.moves).toHaveLength(1);
   });
 
   test('cancel keeps a partial analysis with Resume, which re-runs to completion', async () => {
@@ -193,6 +194,52 @@ describe('ReviewPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  test('an engine failure mid-run keeps the finished plies', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.fail = new EngineError('The chess engine stopped unexpectedly.');
+    engine.failAfter = 3;
+    renderReview(engine);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chess engine stopped unexpectedly.');
+    await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: false }));
+    expect((await getAnalysis('g', 16))?.moves).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'e4★' })).toBeInTheDocument();
+  });
+
+  test('Resume closes an open analysis board before analysing', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.limit = 3;
+    renderReview(engine);
+    expect(await screen.findByText('Analyzing… 3 / 8')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const resume = await screen.findByRole('button', { name: 'Resume' });
+    act(() => engine.release());
+
+    fireEvent.click(screen.getByRole('button', { name: 'e4★' }));
+    const before = engine.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Try it' }));
+    await waitFor(() => expect(engine.calls).toHaveLength(before + 1));
+    expect(engine.calls[before].opts.infinite).toBe(true);
+    expect(screen.getByRole('region', { name: 'Engine lines' })).toBeInTheDocument();
+
+    fireEvent.click(resume);
+    expect(engine.calls[before].signal?.aborted).toBe(true);
+    expect(screen.queryByRole('region', { name: 'Engine lines' })).not.toBeInTheDocument();
+    await waitComplete();
+  });
+
+  test('a cached analysis made for the other side is re-analysed', async () => {
+    setUsername('bob_test');
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'w' },
+      new FakeEngine(scholarFixture().map), { depth: 16 });
+    await saveAnalysis(a);
+    const engine = new ControlledEngine(scholarFixture().map);
+    renderReview(engine);
+    await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: true, userColor: 'b' }));
+    expect(engine.calls.length).toBeGreaterThan(0);
+  });
+
   test('keyboard and move list navigation', async () => {
     setUsername('bob_test');
     const { fens, map } = scholarFixture();
@@ -238,6 +285,7 @@ describe('ReviewPage', () => {
     expect(engine.calls[before].opts).toMatchObject({ infinite: true, multiPV: 3 });
     expect(await screen.findByText('−0.3')).toBeInTheDocument();
     expect(screen.getByText('Depth 10')).toBeInTheDocument();
+    expect(screen.getByText("Top 3 moves, evals (White's view):")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Play g6' }));
     expect(engine.calls[before].signal?.aborted).toBe(true);

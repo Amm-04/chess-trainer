@@ -70,13 +70,14 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
       </section>
       <section className="panel" aria-label="Engine lines">
         <h2 className="move-head">Analysis board</h2>
-        <p className="muted">Move pieces freely. The engine shows its top 3 moves.</p>
+        <p className="muted">Move pieces freely. The engine keeps searching and updates as it goes deeper.</p>
         {error && <div className="alert" role="alert">{error}</div>}
         {over ? (
           <p>{over}</p>
         ) : (
           <>
             <p className="muted" aria-live="polite">{lines.length > 0 ? `Depth ${lines[0].depth}` : 'Thinking…'}</p>
+            <p className="muted">Top 3 moves, evals (White's view):</p>
             <ol className="engine-lines" aria-label="Top engine lines">
               {lines.map(l => {
                 const moves = numberedMoves(fen, lineToSan(fen, l.pv.slice(0, SHOWN_PLIES)));

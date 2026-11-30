@@ -19,6 +19,8 @@ export interface AnalyzedMove {
 
 export interface GameAnalysis {
   gameId: string; depth: number; version: number; complete: boolean;
+  /** The side analysed as the user (absent in analyses saved before this field existed). */
+  userColor?: Color | null;
   moves: AnalyzedMove[];
   accuracy: Record<Color, number>;
   counts: Record<Color, Record<MoveLabel, number>>;
