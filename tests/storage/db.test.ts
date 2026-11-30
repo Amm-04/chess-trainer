@@ -62,3 +62,16 @@ describe('analysis cache', () => {
     expect(await getAnalysis('1', 16)).toBeUndefined();
   });
 });
+
+describe('deleteGame id prefix collisions', () => {
+  it.each([['abc', 'abc2'], ['a', 'a:b'], ['lichess', 'lichess:XYZ']])(
+    'deleting %s keeps analyses of %s', async (a, b) => {
+      await saveGames([game(a, '2024.01.01'), game(b, '2024.01.01')]);
+      await saveAnalysis(analysis(a, 16));
+      await saveAnalysis(analysis(b, 16));
+      await deleteGame(a);
+      expect(await getAnalysis(a, 16)).toBeUndefined();
+      expect(await getAnalysis(b, 16)).toBeDefined();
+      expect(await getGame(b)).toBeDefined();
+    });
+});

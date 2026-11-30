@@ -40,7 +40,7 @@ export function getGame(id: string): Promise<ImportedGame | undefined> {
 export async function deleteGame(id: string): Promise<void> {
   const prefix = `analysis:${id}:`;
   const all = await keys<string>(store);
-  await delMany([gameKey(id), ...all.filter(k => k.startsWith(prefix))], store);
+  await delMany([gameKey(id), ...all.filter(k => k.startsWith(prefix) && /^d+$/.test(k.slice(prefix.length)))], store);
 }
 
 export async function getAnalysis(gameId: string, depth: number): Promise<GameAnalysis | undefined> {
