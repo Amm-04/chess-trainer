@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { analyzeGame } from '../../src/analysis/analyzeGame';
-import type { EngineLine } from '../../src/analysis/types';
+import { ANALYSIS_VERSION, type EngineLine } from '../../src/analysis/types';
 import { EngineError } from '../../src/engine/engine';
 import type { AnalyseOptions, Engine } from '../../src/engine/engine';
 import type { ImportedGame } from '../../src/import/pgn';
@@ -162,7 +162,7 @@ describe('ReviewPage', () => {
 
   test('a cached partial analysis shows Resume', async () => {
     setUsername('bob_test');
-    await saveAnalysis({ gameId: 'g', depth: 16, version: 1, complete: false, moves: [],
+    await saveAnalysis({ gameId: 'g', depth: 16, version: ANALYSIS_VERSION, complete: false, moves: [],
       accuracy: { w: 100, b: 100 }, counts: { w: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 }, b: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 } } });
     const engine = new ControlledEngine(scholarFixture().map);
     renderReview(engine);
