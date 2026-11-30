@@ -27,6 +27,34 @@ describe('hung-piece', () => {
     const e = explain(SMALL_LOSS_CASE, P);
     expect(e.motif).toBe('positional');
   });
+
+  test('a piece defended as often as attacked is not called hanging', () => {
+    // Nd5 is attacked once (e6 pawn) and defended once (Rd1): exd5 Rxd5 loses 2 points.
+    const m = buildCase({
+      fenBefore: '4k3/8/4p3/8/8/2N5/8/3R2K1 w - - 0 1',
+      played: 'c3d5',
+      evalBefore: { cp: 100 }, evalAfter: { cp: -100 },
+      best: { pv: ['c3e4', 'e8e7'], eval: { cp: 100 } },
+      reply: { pv: ['e6d5', 'd1d5'], eval: { cp: -100 } },
+    });
+    const e = explain(m, P);
+    expect(e.motif).toBe('material-loss');
+    expect(e.why).toBe('After exd5 Rxd5, you lose 2 points of material.');
+  });
+
+  test('a plain trade followed by a later loss is not called a hung piece', () => {
+    // Bxf6 gxf6 is an even trade; the knight on a4 drops later in the line.
+    const m = buildCase({
+      fenBefore: '6k1/3b2p1/5n2/6B1/N7/8/8/6K1 w - - 0 1',
+      played: 'g5f6',
+      evalBefore: { cp: -50 }, evalAfter: { cp: -350 },
+      best: { pv: ['a4c3', 'g8f8'], eval: { cp: -50 } },
+      reply: { pv: ['g7f6', 'g1h2', 'd7a4'], eval: { cp: -350 } },
+    });
+    const e = explain(m, P);
+    expect(e.motif).toBe('material-loss');
+    expect(e.why).toBe('After gxf6 Kh2 Bxa4, you lose 3 points of material.');
+  });
 });
 
 describe('mates', () => {

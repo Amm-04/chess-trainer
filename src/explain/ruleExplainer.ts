@@ -166,17 +166,20 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
     const board = new Chess(m.fenAfter);
     const replyPiece = board.get(from);
 
-    // hung-piece
+    // hung-piece: only when the immediate exchange (played move, the capture, and the
+    // recapture) itself loses material and the piece is undefended or outnumbered — a defended
+    // piece or a plain trade is not "hanging", whatever happens later in the line
     const cap = capturedOnReply(m.fenAfter, first);
     const capturedPiece = cap ? board.get(cap.square) : undefined;
-    if (cap && replyPiece && capturedPiece?.color === mover) {
+    if (cap && replyPiece && capturedPiece?.color === mover
+      && materialSwing(m.fenBefore, [m.uci, ...replyPv], mover, 2) <= -2) {
       const a = attackers(m.fenAfter, cap.square, opp).length;
       const d = defenders(m.fenAfter, cap.square, mover).length;
-      const head = `${v.Poss} ${pieceName(cap.piece)} on ${cap.square} can be taken by the ${pieceName(replyPiece.type)} on ${from}`;
-      const tail = d === 0
-        ? ' and nothing defends it.'
-        : a > d ? ` — it's attacked ${times(a)} but defended only ${times(d)}.` : '.';
-      return { motif: 'hung-piece', why: head + tail };
+      if (d === 0 || a > d) {
+        const head = `${v.Poss} ${pieceName(cap.piece)} on ${cap.square} can be taken by the ${pieceName(replyPiece.type)} on ${from}`;
+        const tail = d === 0 ? ' and nothing defends it.' : ` — it's attacked ${times(a)} but defended only ${times(d)}.`;
+        return { motif: 'hung-piece', why: head + tail };
+      }
     }
 
     // fork
