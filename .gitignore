@@ -1,0 +1,7 @@
+# Personal game exports (contain other players' names)
+/*.pgn
+
+node_modules/
+dist/
+.vite/
+*.local
