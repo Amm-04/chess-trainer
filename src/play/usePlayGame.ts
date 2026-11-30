@@ -8,6 +8,7 @@ import { saveGames } from '../storage/db';
 
 export type PlayStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned';
 
+const SAVE_ERROR = "Couldn't save this game to your library.";
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 
 function today(): string {
@@ -17,7 +18,8 @@ function today(): string {
 }
 
 export function usePlayGame(engine: Engine) {
-  const chess = useRef(new Chess());
+  const chess = useRef<Chess | null>(null);
+  chess.current ??= new Chess();
   const [, setTick] = useState(0);
   const refresh = () => setTick(t => t + 1);
   const [userColor, setUserColor] = useState<Color>('w');
@@ -26,13 +28,14 @@ export function usePlayGame(engine: Engine) {
   const [thinking, setThinking] = useState(false);
   const [engineError, setEngineError] = useState<string | undefined>();
   const [savedGameId, setSavedGameId] = useState<string | undefined>();
+  const [saveError, setSaveError] = useState<string | undefined>();
   const abort = useRef<AbortController | null>(null);
   const gen = useRef(0);
   // Current settings, readable from async callbacks without stale closures.
   const cfg = useRef({ color: 'w' as Color, level: 1 as LevelNumber });
 
   const statusOf = (resignedNow = resigned): PlayStatus => {
-    const c = chess.current;
+    const c = chess.current!;
     if (resignedNow) return 'resigned';
     if (c.isCheckmate()) return 'checkmate';
     if (c.isStalemate()) return 'stalemate';
@@ -44,12 +47,12 @@ export function usePlayGame(engine: Engine) {
     if (status === 'playing') return undefined;
     if (status === 'draw' || status === 'stalemate') return '1/2-1/2';
     if (status === 'resigned') return cfg.current.color === 'w' ? '0-1' : '1-0';
-    return chess.current.turn() === 'w' ? '0-1' : '1-0';
+    return chess.current!.turn() === 'w' ? '0-1' : '1-0';
   };
 
   const buildPgn = (result?: string): string => {
     const replay = new Chess();
-    for (const san of chess.current.history()) replay.move(san);
+    for (const san of chess.current!.history()) replay.move(san);
     const { color, level: lvl } = cfg.current;
     const me = 'You', bot = `Stockfish level ${lvl}`;
     replay.setHeader('Event', 'Casual game');
@@ -62,18 +65,24 @@ export function usePlayGame(engine: Engine) {
   };
 
   const saveFinished = async (result: string, myGen: number) => {
-    const parsed = parseGame(buildPgn(result), 'play');
-    if ('error' in parsed) return;
-    const game = parsed.game;
-    game.id = `play:${Date.now()}`;
-    await saveGames([game]);
-    if (gen.current === myGen) setSavedGameId(game.id);
+    if (chess.current!.history().length === 0) return; // nothing to save
+    const fail = () => { if (gen.current === myGen) setSaveError(SAVE_ERROR); };
+    try {
+      const parsed = parseGame(buildPgn(result), 'play');
+      if ('error' in parsed) { fail(); return; }
+      const game = parsed.game;
+      game.id = `play:${Date.now()}`;
+      await saveGames([game]);
+      if (gen.current === myGen) setSavedGameId(game.id);
+    } catch {
+      fail();
+    }
   };
 
   const finishIfOver = (resignedNow = false): boolean => {
     const status = statusOf(resignedNow);
     if (status === 'playing') return false;
-    void saveFinished(resultOf(status)!, gen.current).catch(() => {});
+    void saveFinished(resultOf(status)!, gen.current);
     return true;
   };
 
@@ -82,14 +91,14 @@ export function usePlayGame(engine: Engine) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     const settings = LEVELS[cfg.current.level];
-    const fen = chess.current.fen();
+    const fen = chess.current!.fen();
     setThinking(true);
     try {
       engine.setOption('Skill Level', settings.skill);
       const lines = await engine.analyse(fen, { depth: settings.depth, multiPV: settings.multiPV }, undefined, ctrl.signal);
       if (gen.current !== myGen) return;
       const uci = pickEngineMove(fen, lines, settings);
-      chess.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      chess.current!.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       setThinking(false);
       refresh();
       finishIfOver();
@@ -117,6 +126,7 @@ export function usePlayGame(engine: Engine) {
     setResigned(false);
     setEngineError(undefined);
     setSavedGameId(undefined);
+    setSaveError(undefined);
     engine.newGame();
     refresh();
     if (c === 'b') void runEngine();
@@ -124,9 +134,9 @@ export function usePlayGame(engine: Engine) {
   }, [engine]);
 
   const userMove = (from: string, to: string, promotion?: string): boolean => {
-    if (thinking || resigned || statusOf() !== 'playing' || chess.current.turn() !== cfg.current.color) return false;
+    if (thinking || resigned || statusOf() !== 'playing' || chess.current!.turn() !== cfg.current.color) return false;
     try {
-      chess.current.move({ from, to, promotion: promotion ?? 'q' });
+      chess.current!.move({ from, to, promotion: promotion ?? 'q' });
     } catch {
       return false;
     }
@@ -138,7 +148,7 @@ export function usePlayGame(engine: Engine) {
 
   const undo = () => {
     if (resigned || statusOf() !== 'playing') return;
-    const c = chess.current;
+    const c = chess.current!;
     const floor = cfg.current.color === 'b' ? 1 : 0; // keep the engine's opening move
     if (c.history().length <= floor) return;
     cancelSearch();
@@ -161,9 +171,9 @@ export function usePlayGame(engine: Engine) {
 
   const status = statusOf();
   return {
-    fen: chess.current.fen(),
-    history: chess.current.history(),
-    userColor, level, status, result: resultOf(status), thinking, engineError, savedGameId,
+    fen: chess.current!.fen(),
+    history: chess.current!.history(),
+    userColor, level, status, result: resultOf(status), thinking, engineError, savedGameId, saveError,
     newGame, userMove, undo, resign,
     pgn: () => buildPgn(resultOf(status)),
   };

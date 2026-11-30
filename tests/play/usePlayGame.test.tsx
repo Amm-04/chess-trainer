@@ -1,11 +1,18 @@
 import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { clear } from 'idb-keyval';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { usePlayGame } from '../../src/play/usePlayGame';
 import { EngineError, type AnalyseOptions, type Engine } from '../../src/engine/engine';
 import type { EngineLine } from '../../src/analysis/types';
 import { getGame, store } from '../../src/storage/db';
+
+const failSave = vi.hoisted(() => ({ on: false }));
+vi.mock('../../src/storage/db', async (orig) => {
+  const mod = await orig<typeof import('../../src/storage/db')>();
+  return { ...mod, saveGames: (g: Parameters<typeof mod.saveGames>[0]) =>
+    failSave.on ? Promise.reject(new Error('idb down')) : mod.saveGames(g) };
+});
 
 const line = (uci: string): EngineLine => ({ multipv: 1, depth: 1, eval: { cp: 0 }, pv: [uci] });
 
@@ -26,7 +33,8 @@ class ScriptedEngine implements Engine {
   dispose() {}
 }
 
-beforeEach(async () => { await clear(store); });
+beforeEach(async () => {
+  failSave.on = false; await clear(store); });
 
 describe('usePlayGame', () => {
   test('user move triggers engine reply; undo reverts both', async () => {
@@ -129,5 +137,19 @@ describe('usePlayGame', () => {
     act(() => result.current.undo());
     expect(result.current.history).toEqual([]);
     expect(result.current.thinking).toBe(false);
+  });
+
+  test('a failing save sets saveError, cleared by newGame', async () => {
+    failSave.on = true;
+    const engine = new ScriptedEngine(['e7e5']);
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 2));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.history).toHaveLength(2));
+    act(() => result.current.resign());
+    await waitFor(() => expect(result.current.saveError).toBe("Couldn't save this game to your library."));
+    expect(result.current.savedGameId).toBeUndefined();
+    act(() => result.current.newGame('w', 2));
+    expect(result.current.saveError).toBeUndefined();
   });
 });
