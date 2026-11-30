@@ -147,6 +147,18 @@ describe('analyzeGame', () => {
     expect(calls).toBe(1);
   });
 
+  test('missing a free queen is flagged as a missed win (material gain of best line)', async () => {
+    // White Rd1 can take the undefended queen on d5; White plays Kb1 instead.
+    const startFen = 'k7/8/8/3q4/8/8/8/K2R4 w - - 0 1';
+    const probe = new Chess(startFen); probe.move('Kb1');
+    const map = new Map<string, EngineLine[]>([
+      [startFen, [{ multipv: 1, depth: 10, eval: { cp: 900 }, pv: ['d1d5', 'a8b7'] }]],
+      [probe.fen(), [{ multipv: 1, depth: 10, eval: { cp: -500 }, pv: ['d5d1'] }]],
+    ]);
+    const a = await analyzeGame({ gameId: 'm', startFen, sanMoves: ['Kb1'], userColor: 'w' }, new FakeEngine(map), { depth: 10 });
+    expect(a.moves[0].missedWin).toBe(true);
+  });
+
   test('non-terminal position with no engine lines throws EngineError', async () => {
     const engine = { analyse: async () => [] } as unknown as Engine;
     await expect(analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'w' }, engine, { depth: 10 }))

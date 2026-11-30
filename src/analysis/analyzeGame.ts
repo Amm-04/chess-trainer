@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import { START_FEN } from '../chess/notation';
 import { EngineError } from '../engine/engine';
 import type { Engine } from '../engine/engine';
+import { materialSwing } from '../explain/detectors';
 import type { Explanation } from '../explain/types';
 import { ANALYSIS_VERSION } from './types';
 import type { AnalyzedMove, Color, Eval, EngineLine, GameAnalysis, MoveLabel } from './types';
@@ -67,8 +68,9 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
         bestLines: before.lines,
         replyLine: after.lines[0],
         label, winLoss,
-        // Task 6 wires the real material gain of the best line
-        missedWin: bestLine ? isMissedWin(bestLine, { evalAfter: after.eval }, color, 0) : false,
+        missedWin: bestLine
+          ? isMissedWin(bestLine, { evalAfter: after.eval }, color, materialSwing(fens[i], bestLine.pv, color))
+          : false,
       });
       const m = built[built.length - 1];
       if (opts.explainer && (label === 'inaccuracy' || label === 'mistake' || label === 'blunder')) {
