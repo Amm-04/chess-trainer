@@ -9,7 +9,11 @@ import {
 } from './detectors';
 import type { Arrow, Explanation, Motif } from './types';
 
-export interface ExplainOptions { perspective: 'you' | 'opponent' }
+export interface ExplainOptions {
+  perspective: 'you' | 'opponent';
+  /** The game's previous ply (the mover's opponent's move), used to spot recaptures. */
+  previous?: Pick<AnalyzedMove, 'uci' | 'fenBefore'>;
+}
 
 const MINUS = '−';
 const LINE_PLIES = 6;
@@ -125,7 +129,8 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   const replyPv = reply?.pv ?? [];
   // "worse" for an inaccuracy, "much worse" for a mistake or blunder
   const worse = m.label === 'inaccuracy' ? 'worse' : 'much worse';
-  const fallback = `No immediate tactic, but the engine rates this position ${worse} for ${v.subj}.`;
+  const rates = `the engine rates this position ${worse} for ${v.subj}`;
+  const fallback = `Nothing is lost right away, but ${rates}.`;
 
   if (!reply || replyPv.length === 0) {
     if (new Chess(m.fenAfter).isStalemate()) {
@@ -218,10 +223,20 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   }
 
   const main = sanLine(m.fenAfter, shown);
+  // a 1-point loss is below the material-loss threshold, but "nothing is lost" would be false
+  if (lossSwing < 0) {
+    return { motif: 'positional', why: `After ${main}, ${v.loses} ${points(-lossSwing)} of material, and ${rates}.` };
+  }
   return { motif: 'positional', why: main ? `${fallback} Its main line is: ${main}.` : fallback };
 }
 
-function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice): string {
+/** True when `uci` (from `fen`) captures on the square where `previous` just captured a piece. */
+function recaptures(fen: string, uci: string, previous?: ExplainOptions['previous']): boolean {
+  if (!previous || !capturedOnReply(previous.fenBefore, previous.uci)) return false;
+  return capturedOnReply(fen, uci) !== null && uciToSquares(uci).to === uciToSquares(previous.uci).to;
+}
+
+function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice, previous?: ExplainOptions['previous']): string {
   const best = m.bestLines[0];
   if (!best || best.pv.length === 0) return '';
   const bestSan = safeSan(m.fenBefore, best.pv[0]);
@@ -246,7 +261,10 @@ function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice): string {
     }
   }
 
-  if (gain >= 1) return `${head}It wins ${points(gain)} of material: ${sanLine(m.fenBefore, shown)}.`;
+  if (gain >= 1) {
+    const wins = recaptures(m.fenBefore, best.pv[0], previous) ? 'wins back' : 'wins';
+    return `${head}It ${wins} ${points(gain)} of material: ${sanLine(m.fenBefore, shown)}.`;
+  }
 
   if (playedMotif === 'hung-piece' || playedMotif === 'fork' || playedMotif === 'pin') {
     return `${head}It avoids that problem.`;
@@ -278,5 +296,5 @@ export function explain(m: AnalyzedMove, opts: ExplainOptions): Explanation {
   const { motif, why } = explainWhy(m, v);
   const cost = `${evalText(m.evalBefore, m.color)} → ${evalText(m.evalAfter, m.color)}. `
     + `${capitalise(costPhrase(winPercent(m.evalAfter, m.color), v))}.`;
-  return { motif, cost, why, better: explainBetter(m, motif, v), arrows: arrows(m) };
+  return { motif, cost, why, better: explainBetter(m, motif, v, opts.previous), arrows: arrows(m) };
 }

@@ -128,7 +128,10 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     analyzeGame({ gameId: game.id, sanMoves: game.sanMoves, userColor: color }, engine, {
       depth: settings.depth,
       signal: ctrl.signal,
-      explainer: m => explain(m, { perspective: m.color === color ? 'you' : 'opponent' }),
+      explainer: (m, all) => explain(m, {
+        perspective: m.color === color ? 'you' : 'opponent',
+        previous: all.find(x => x.ply === m.ply - 1),
+      }),
       onProgress: (a, done, total) => {
         latest = a;
         if (!live()) return;

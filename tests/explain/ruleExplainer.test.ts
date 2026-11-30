@@ -9,6 +9,31 @@ import {
 const P = { perspective: 'you' } as const;
 const OPP = { perspective: 'opponent' } as const;
 
+describe('better clause: recapture', () => {
+  // Black's knight is on e5; White's Nf3 can take it, but White plays Kb1 instead.
+  const PREV_FEN_CAPTURE = 'k7/8/2n5/4N3/8/5N2/8/K7 b - - 0 1'; // ...Nxe5 takes White's knight
+  const PREV_FEN_QUIET = 'k7/8/2n5/8/8/5N2/8/K7 b - - 0 1';     // ...Ne5 is a quiet move
+  const SKIPPED_RECAPTURE = buildCase({
+    fenBefore: 'k7/8/8/4n3/8/5N2/8/K7 w - - 0 1',
+    played: 'a1b1',
+    evalBefore: { cp: 10 }, evalAfter: { cp: -300 },
+    best: { pv: ['f3e5', 'a8b7'], eval: { cp: 10 } },
+    reply: { pv: ['e5d3', 'b1c2'], eval: { cp: -300 } },
+  });
+
+  test('taking back a piece just captured "wins back" the material', () =>
+    expect(explain(SKIPPED_RECAPTURE, { ...P, previous: { uci: 'c6e5', fenBefore: PREV_FEN_CAPTURE } }).better)
+      .toBe('Better was Nxe5 (+0.1). It wins back 3 points of material: Nxe5 Kb7.'));
+
+  test('capturing a piece that arrived without capturing simply "wins" it', () =>
+    expect(explain(SKIPPED_RECAPTURE, { ...P, previous: { uci: 'c6e5', fenBefore: PREV_FEN_QUIET } }).better)
+      .toBe('Better was Nxe5 (+0.1). It wins 3 points of material: Nxe5 Kb7.'));
+
+  test('without a previous move it "wins"', () =>
+    expect(explain(SKIPPED_RECAPTURE, P).better)
+      .toBe('Better was Nxe5 (+0.1). It wins 3 points of material: Nxe5 Kb7.'));
+});
+
 describe('hung-piece', () => {
   test('Qxe5+?? → hung-piece naming queen and knight', () => {
     const e = explain(QXE5_CASE, { perspective: 'you' });
@@ -27,6 +52,10 @@ describe('hung-piece', () => {
     const e = explain(SMALL_LOSS_CASE, P);
     expect(e.motif).toBe('positional');
   });
+
+  test('a 1-point loss is stated, not called "nothing is lost"', () =>
+    expect(explain(SMALL_LOSS_CASE, P).why)
+      .toBe('After dxe4 Ke3, you lose 1 point of material, and the engine rates this position much worse for you.'));
 
   test('a piece defended as often as attacked is not called hanging', () => {
     // Nd5 is attacked once (e6 pawn) and defended once (Rd1): exd5 Rxd5 loses 2 points.
@@ -124,7 +153,7 @@ describe('positional and game-over', () => {
   test('positional fallback is used when no detector fires', () => {
     const e = explain(POSITIONAL_CASE, P);
     expect(e.motif).toBe('positional');
-    expect(e.why).toBe('No immediate tactic, but the engine rates this position worse for you. Its main line is: e5 e4 Nf6.');
+    expect(e.why).toBe('Nothing is lost right away, but the engine rates this position worse for you. Its main line is: e5 e4 Nf6.');
     expect(e.better).toBe('Better was Nf3 (+0.3). Engine line: Nf3 d5 d4.');
   });
 
@@ -141,7 +170,7 @@ describe('positional and game-over', () => {
   test('no reply line and no stalemate → fallback without a line', () => {
     const e = explain({ ...POSITIONAL_CASE, replyLine: undefined }, P);
     expect(e.motif).toBe('positional');
-    expect(e.why).toBe('No immediate tactic, but the engine rates this position worse for you.');
+    expect(e.why).toBe('Nothing is lost right away, but the engine rates this position worse for you.');
   });
 });
 
@@ -232,7 +261,7 @@ describe('review fixes', () => {
   test('mistake/blunder fallback says "much worse"', () => {
     expect(FAKE_FORK_CASE.label).toBe('mistake');
     expect(explain(FAKE_FORK_CASE, P).why)
-      .toBe('No immediate tactic, but the engine rates this position much worse for you. Its main line is: Qd7+ Kxd7.');
+      .toBe('Nothing is lost right away, but the engine rates this position much worse for you. Its main line is: Qd7+ Kxd7.');
   });
 
   test('zero shown as 0.0', () => expect(explain(FAKE_FORK_CASE, P).cost).toBe('0.0 → −1.5. You\'re now worse.'));
