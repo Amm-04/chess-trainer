@@ -34,7 +34,7 @@ export interface BoardProps {
 }
 
 /** True when moving from -> to is a legal pawn promotion in this position. */
-function isPromotion(fen: string, from: string, to: string): boolean {
+export function isPromotion(fen: string, from: string, to: string): boolean {
   try {
     return new Chess(fen).moves({ verbose: true }).some(m => m.from === from && m.to === to && m.promotion);
   } catch {
@@ -43,7 +43,9 @@ function isPromotion(fen: string, from: string, to: string): boolean {
 }
 
 export default function Board({ fen, orientation, arrows, highlights, onMove, draggable = true }: BoardProps) {
-  const [pending, setPending] = useState<{ from: string; to: string } | null>(null);
+  const [pendingMove, setPending] = useState<{ from: string; to: string; fen: string } | null>(null);
+  // A pending promotion belongs to one position; drop it when the position changes.
+  const pending = pendingMove?.fen === fen ? pendingMove : null;
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, React.CSSProperties> = {};
@@ -80,7 +82,7 @@ export default function Board({ fen, orientation, arrows, highlights, onMove, dr
           onPieceDrop: ({ sourceSquare, targetSquare }) => {
             if (!onMove || !targetSquare) return false;
             if (isPromotion(fen, sourceSquare, targetSquare)) {
-              setPending({ from: sourceSquare, to: targetSquare });
+              setPending({ from: sourceSquare, to: targetSquare, fen });
               return false;
             }
             return onMove(sourceSquare, targetSquare);

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { StockfishEngine, type Engine } from './engine/engine';
+import { useEffect, useState } from 'react';
+import type { Engine } from './engine/engine';
+import { getSharedEngine } from './engine/sharedEngine';
 import ComingSoon from './ui/pages/ComingSoon';
 import PlayPage from './ui/pages/PlayPage';
 
@@ -17,9 +18,11 @@ const NAV: { page: Page; label: string }[] = [
 
 export default function App() {
   const [page, setPage] = useState<Page>({ name: 'play' });
-  const engineRef = useRef<Engine | null>(null);
-  // Created the first time a page needs it, then shared by every page.
-  const getEngine = (): Engine => (engineRef.current ??= new StockfishEngine());
+  const [engine, setEngine] = useState<Engine | null>(null);
+  // The shared engine is created in an effect (never during render) the first time a page needs it.
+  useEffect(() => {
+    if (page.name === 'play') setEngine(getSharedEngine());
+  }, [page.name]);
 
   return (
     <div className="app">
@@ -36,7 +39,7 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {page.name === 'play' && <PlayPage engine={getEngine()} navigate={setPage} />}
+        {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
         {page.name === 'library' && <ComingSoon title="Library" />}
         {page.name === 'review' && <ComingSoon title="Review" />}
         {page.name === 'settings' && <ComingSoon title="Settings" />}
