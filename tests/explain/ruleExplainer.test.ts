@@ -3,7 +3,7 @@ import { explain } from '../../src/explain/ruleExplainer';
 import {
   ALLOW_MATE_CASE, FAKE_FORK_CASE, FAKE_PIN_CASE, FORK_CASE, MATERIAL_LOSS_CASE, MISSED_MATE_CASE,
   OUTNUMBERED_CASE, PIN_CASE, POSITIONAL_CASE, QXE5_CASE, SMALL_LOSS_CASE, STALEMATE_CASE,
-  buildCase,
+  MISSED_FORK_CASE, buildCase,
 } from '../fixtures/explainCases';
 
 const P = { perspective: 'you' } as const;
@@ -180,5 +180,22 @@ describe('extra wording', () => {
       reply: { pv: ['e6d5', 'd1d5', 'c6d5'], eval: { cp: -200 } },
     });
     expect(explain(m, P).why).toMatch(/it's attacked 3 times but defended only once\.$/);
+  });
+});
+
+describe('better clause: fork', () => {
+  test('best move is a fork that wins material', () => {
+    const e = explain(MISSED_FORK_CASE, P);
+    expect(e.motif).toBe('positional');
+    expect(e.better).toBe("Better was Nc7+ (+6.0). It forks your opponent's king and rook.");
+  });
+
+  test('fork reason, opponent perspective', () =>
+    expect(explain(MISSED_FORK_CASE, OPP).better).toBe('Better was Nc7+ (+6.0). It forks your king and rook.'));
+
+  test('no fork claim when the best line wins < 2 points', () => {
+    // Same position, but the engine line stops after Nc7+ Kd7: no material won, so no fork claim.
+    const m = { ...MISSED_FORK_CASE, bestLines: [{ ...MISSED_FORK_CASE.bestLines[0], pv: ['b5c7', 'e8d7'] }] };
+    expect(explain(m, P).better).toBe('Better was Nc7+ (+6.0). Engine line: Nc7+ Kd7.');
   });
 });

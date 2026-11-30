@@ -22,17 +22,18 @@ interface Voice {
   poss: string;          // "your" / "their"
   isNow: string;         // "you're" / "your opponent is"
   endsUp: string;        // "you end up" / "your opponent ends up"
+  moverOpponent: string; // the mover's opponent, possessive: "your opponent's" / "your"
   moverOpponentObj: string; // the mover's opponent, object: "your opponent" / "you"
 }
 
 const VOICES: Record<ExplainOptions['perspective'], Voice> = {
   you: {
     Subj: 'You', subj: 'you', Poss: 'Your', poss: 'your', isNow: "you're",
-    endsUp: 'you end up', moverOpponentObj: 'your opponent',
+    endsUp: 'you end up', moverOpponent: "your opponent's", moverOpponentObj: 'your opponent',
   },
   opponent: {
     Subj: 'Your opponent', subj: 'your opponent', Poss: 'Their', poss: 'their', isNow: 'your opponent is',
-    endsUp: 'your opponent ends up', moverOpponentObj: 'you',
+    endsUp: 'your opponent ends up', moverOpponent: 'your', moverOpponentObj: 'you',
   },
 };
 
@@ -197,7 +198,7 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   return { motif: 'positional', why: `No immediate tactic, but the engine rates this position much worse for ${v.subj}.${lineText}` };
 }
 
-function explainBetter(m: AnalyzedMove, playedMotif: Motif): string {
+function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice): string {
   const best = m.bestLines[0];
   if (!best || best.pv.length === 0) return '';
   const mover = m.color;
@@ -208,9 +209,19 @@ function explainBetter(m: AnalyzedMove, playedMotif: Motif): string {
 
   const shown = cappedLine(m.fenBefore, best.pv);
   const gain = materialSwing(m.fenBefore, shown, mover, Infinity);
+
+  // a fork only counts when the engine line actually wins material with it
+  if (gain >= 2) {
+    const { to } = uciToSquares(best.pv[0]);
+    const fenBest = afterMove(m.fenBefore, best.pv[0]);
+    const fork = fenBest ? findFork(fenBest, to) : null;
+    if (fork && new Chess(fenBest).get(to)?.color === mover) {
+      const [t1, t2] = topTwo(fork.targets);
+      return `${head}It forks ${v.moverOpponent} ${t1} and ${t2}.`;
+    }
+  }
+
   if (gain >= 1) return `${head}It wins ${points(gain)} of material: ${sanLine(m.fenBefore, shown)}.`;
-  // The brief's "It forks ..." reason is gated on gain >= 2 (a fork must win material), so the
-  // "wins material" reason above always matches first: it is unreachable and not implemented.
 
   if (playedMotif === 'hung-piece' || playedMotif === 'fork' || playedMotif === 'pin') {
     return `${head}It avoids that problem.`;
@@ -242,5 +253,5 @@ export function explain(m: AnalyzedMove, opts: ExplainOptions): Explanation {
   const { motif, why } = explainWhy(m, v);
   const cost = `${evalText(m.evalBefore, m.color)} → ${evalText(m.evalAfter, m.color)}. `
     + `${capitalise(costPhrase(winPercent(m.evalAfter, m.color), v))}.`;
-  return { motif, cost, why, better: explainBetter(m, motif), arrows: arrows(m) };
+  return { motif, cost, why, better: explainBetter(m, motif, v), arrows: arrows(m) };
 }

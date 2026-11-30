@@ -152,3 +152,12 @@ export const STALEMATE_CASE = buildCase({
   evalBefore: { cp: 1500 }, evalAfter: { cp: 0 },
   best: { pv: ['g1g5', 'h8h7'], eval: { cp: 1500 } },
 });
+
+// White misses 1.Nc7+ (forking king and rook, then Nxa8) and plays the quiet 1.Kd2.
+export const MISSED_FORK_CASE = buildCase({
+  fenBefore: 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1',
+  played: 'e1d2',
+  evalBefore: { cp: 600 }, evalAfter: { cp: 50 },
+  best: { pv: ['b5c7', 'e8d7', 'c7a8'], eval: { cp: 600 } },
+  reply: { pv: ['a8a5', 'b5c3'], eval: { cp: 50 } },
+});
