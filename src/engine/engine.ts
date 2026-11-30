@@ -15,6 +15,16 @@ export interface Engine {
 const DEFAULT_DEPTH = 16;
 const UPDATE_INTERVAL_MS = 100;
 
+const INIT_TIMEOUT_MS = 15000;
+
+/** Rejected when the worker fails to load, crashes or stops answering. Message is user-facing. */
+export class EngineError extends Error {
+  constructor(message = 'The chess engine failed to load.') {
+    super(message);
+    this.name = 'EngineError';
+  }
+}
+
 const abortError = () => new DOMException('Aborted', 'AbortError');
 const disposedError = () => new Error('Engine disposed');
 
@@ -23,6 +33,8 @@ export class StockfishEngine implements Engine {
   private listener: ((line: string) => void) | null = null;
   private tail: Promise<unknown>;
   private disposed = false;
+  private failure: EngineError | null = null;
+  private initDone = false;
   private rejecters = new Set<(e: unknown) => void>();
 
   constructor(workerFactory: () => Worker = () => new Worker(import.meta.env.BASE_URL + 'stockfish/stockfish.js')) {
@@ -34,9 +46,31 @@ export class StockfishEngine implements Engine {
         if (l) this.listener?.(l);
       }
     };
-    const init = this.init();
+    const onFault = () => this.fail(new EngineError(this.initDone
+      ? 'The chess engine stopped unexpectedly.' : 'The chess engine failed to load.'));
+    this.worker.onerror = onFault;
+    this.worker.onmessageerror = onFault;
+    const timer = setTimeout(() => {
+      if (!this.initDone) this.fail(new EngineError('The chess engine failed to load (timed out).'));
+    }, INIT_TIMEOUT_MS);
+    const init = this.init().then(() => { this.initDone = true; }).finally(() => clearTimeout(timer));
     init.catch(() => {});
     this.tail = init;
+  }
+
+  /** The error that killed the engine, if any (for the UI). */
+  get error(): EngineError | null { return this.failure; }
+
+  private fail(err: EngineError) {
+    if (this.failure || this.disposed) return;
+    this.failure = err;
+    this.listener = null;
+    try { this.worker.terminate(); } catch { /* ignore */ }
+    for (const reject of [...this.rejecters]) reject(err);
+  }
+
+  private deadError(): Error | null {
+    return this.failure ?? (this.disposed ? disposedError() : null);
   }
 
   private send(cmd: string) { this.worker.postMessage(cmd); }
@@ -62,8 +96,8 @@ export class StockfishEngine implements Engine {
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
     const p = this.tail.then(
-      () => { if (this.disposed) throw disposedError(); return task(); },
-      () => { if (this.disposed) throw disposedError(); return task(); },
+      () => { const d = this.deadError(); if (d) throw d; return task(); },
+      () => { const d = this.deadError(); if (d) throw d; return task(); },
     );
     this.tail = p.catch(() => {});
     return p;
@@ -71,6 +105,8 @@ export class StockfishEngine implements Engine {
 
   analyse(fen: string, opts: AnalyseOptions, onUpdate?: (lines: EngineLine[]) => void,
           signal?: AbortSignal): Promise<EngineLine[]> {
+    const dead = this.deadError();
+    if (dead) return Promise.reject(dead);
     return this.enqueue(() => this.runSearch(fen, opts, onUpdate, signal));
   }
 
