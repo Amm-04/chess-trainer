@@ -160,6 +160,26 @@ describe('analyzeGame', () => {
     expect(a.moves[0].missedWin).toBe(true);
   });
 
+  test('recapturing after an exchange is not a missed win (played or skipped)', async () => {
+    // Black has just played ...Nxe5 (taking a White knight); White's Nxe5 wins the knight back.
+    const startFen = 'k7/8/8/4n3/8/5N2/8/K7 w - - 0 1';
+    const recaptured = new Chess(startFen); recaptured.move('Nxe5');
+    const map = new Map<string, EngineLine[]>([
+      [startFen, [{ multipv: 1, depth: 10, eval: { cp: 10 }, pv: ['f3e5', 'a8b7'] }]],
+      [recaptured.fen(), [{ multipv: 1, depth: 10, eval: { cp: 10 }, pv: ['a8b7'] }]],
+    ]);
+    const a = await analyzeGame({ gameId: 'r', startFen, sanMoves: ['Nxe5'], userColor: 'w' }, new FakeEngine(map), { depth: 10 });
+    expect(a.moves[0].label).toBe('best');
+    expect(a.moves[0].missedWin).toBe(false);
+
+    // Skipping the recapture loses a knight, but the best line was only ever equal: not a "win".
+    const skipped = new Chess(startFen); skipped.move('Kb1');
+    map.set(skipped.fen(), [{ multipv: 1, depth: 10, eval: { cp: -300 }, pv: ['e5d3'] }]);
+    const b = await analyzeGame({ gameId: 's', startFen, sanMoves: ['Kb1'], userColor: 'w' }, new FakeEngine(map), { depth: 10 });
+    expect(b.moves[0].label).toBe('blunder');
+    expect(b.moves[0].missedWin).toBe(false);
+  });
+
   test('non-terminal position with no engine lines throws EngineError', async () => {
     const engine = { analyse: async () => [] } as unknown as Engine;
     await expect(analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'w' }, engine, { depth: 10 }))

@@ -69,7 +69,7 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
         replyLine: after.lines[0],
         label, winLoss,
         missedWin: bestLine
-          ? isMissedWin(bestLine, { evalAfter: after.eval }, color, materialSwing(fens[i], bestLine.pv, color))
+          ? isMissedWin(bestLine, { label, evalAfter: after.eval }, color, materialSwing(fens[i], bestLine.pv, color))
           : false,
       });
       const m = built[built.length - 1];

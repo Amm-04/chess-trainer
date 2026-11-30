@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { classify, gameAccuracy, isMissedWin, moveAccuracy, winPercent } from '../../src/analysis/winprob';
-import type { EngineLine } from '../../src/analysis/types';
+import type { EngineLine, MoveLabel } from '../../src/analysis/types';
 
 const line = (eval_: EngineLine['eval']): EngineLine => ({ multipv: 1, depth: 16, eval: eval_, pv: ['e2e4'] });
 
@@ -34,16 +34,29 @@ describe('classify', () => {
 });
 
 describe('isMissedWin', () => {
+  const played = (evalAfter: EngineLine['eval'], label: MoveLabel = 'blunder') => ({ label, evalAfter });
   test('best mates, played does not', () =>
-    expect(isMissedWin(line({ mate: 2 }), { evalAfter: { cp: 50 } }, 'w', 0)).toBe(true));
+    expect(isMissedWin(line({ mate: 2 }), played({ cp: 50 }), 'w', 0)).toBe(true));
   test('best mates for black, played does not', () =>
-    expect(isMissedWin(line({ mate: -2 }), { evalAfter: { cp: 0 } }, 'b', 0)).toBe(true));
-  test('best wins >= 3 material, played after-eval still >= 90%', () =>
-    expect(isMissedWin(line({ cp: 500 }), { evalAfter: { cp: 900 } }, 'w', 3)).toBe(false));
-  test('best wins >= 3 material, played throws it away', () =>
-    expect(isMissedWin(line({ cp: 500 }), { evalAfter: { cp: 20 } }, 'w', 3)).toBe(true));
+    expect(isMissedWin(line({ mate: -2 }), played({ cp: 0 }), 'b', 0)).toBe(true));
+  test('best wins >= 3 material decisively, played after-eval still >= 90%', () =>
+    expect(isMissedWin(line({ cp: 900 }), played({ cp: 700 }, 'inaccuracy'), 'w', 3)).toBe(false));
+  test('best wins >= 3 material decisively, played throws it away', () =>
+    expect(isMissedWin(line({ cp: 900 }), played({ cp: 20 }), 'w', 3)).toBe(true));
   test('neither mate nor material', () =>
-    expect(isMissedWin(line({ cp: 100 }), { evalAfter: { cp: 0 } }, 'w', 2)).toBe(false));
+    expect(isMissedWin(line({ cp: 100 }), played({ cp: 0 }), 'w', 2)).toBe(false));
   test('mate for the opponent in best line is not a win', () =>
-    expect(isMissedWin(line({ mate: -2 }), { evalAfter: { cp: 0 } }, 'w', 0)).toBe(false));
+    expect(isMissedWin(line({ mate: -2 }), played({ cp: 0 }), 'w', 0)).toBe(false));
+  test('recapture after an exchange (big material swing, equal eval) is not a missed win', () =>
+    expect(isMissedWin(line({ cp: 10 }), played({ cp: -300 }), 'w', 9)).toBe(false));
+  test('best wins a hanging knight (+3, ~75%) is not decisive', () =>
+    expect(isMissedWin(line({ cp: 300 }), played({ cp: 0 }, 'mistake'), 'w', 3)).toBe(false));
+  test('best or good moves are never missed wins', () => {
+    expect(isMissedWin(line({ cp: 900 }), played({ cp: 80 }, 'best'), 'w', 3)).toBe(false);
+    expect(isMissedWin(line({ mate: 3 }), played({ cp: 50 }, 'good'), 'w', 0)).toBe(false);
+  });
+  test('inaccuracy and mistake labels qualify', () => {
+    expect(isMissedWin(line({ mate: 3 }), played({ cp: 50 }, 'inaccuracy'), 'w', 0)).toBe(true);
+    expect(isMissedWin(line({ cp: 900 }), played({ cp: 50 }, 'mistake'), 'w', 4)).toBe(true);
+  });
 });

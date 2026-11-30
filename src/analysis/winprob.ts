@@ -37,16 +37,21 @@ export function classify(input: { playedUci: string; bestUci: string; winLoss: n
 }
 
 /**
- * True when the best move gave mate for the mover, or its line won >= 3 pawns of material,
- * and the played move keeps neither a mate nor a decisive eval (win% after >= 90).
+ * True only for a real error (inaccuracy/mistake/blunder) where the best move was decisive:
+ * it gave mate for the mover, or its line won >= 3 points of material AND left the mover at
+ * >= 90% — and the played move kept win% below 90. Plain recaptures (big swing, equal eval)
+ * and best/good moves never count.
  */
 export function isMissedWin(
   bestLine: EngineLine,
-  played: { evalAfter: Eval },
+  played: { label: MoveLabel; evalAfter: Eval },
   mover: Color,
   materialGainOfBest: number,
 ): boolean {
-  const bestMates = bestLine.eval.mate !== undefined && winPercent(bestLine.eval, mover) === 100;
-  if (!bestMates && materialGainOfBest < 3) return false;
+  if (played.label !== 'inaccuracy' && played.label !== 'mistake' && played.label !== 'blunder') return false;
+  const bestWin = winPercent(bestLine.eval, mover);
+  const bestMates = bestLine.eval.mate !== undefined && bestWin === 100;
+  const bestDecisive = bestWin >= 90 && materialGainOfBest >= 3;
+  if (!bestMates && !bestDecisive) return false;
   return winPercent(played.evalAfter, mover) < 90;
 }
