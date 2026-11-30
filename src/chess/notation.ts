@@ -43,3 +43,24 @@ export function playLine(fen: string, uciMoves: string[]): string[] {
   }
   return out;
 }
+
+/**
+ * Pairs each SAN of a line played from `fen` with its move-number prefix: `"4."` before a
+ * White move, `"3…"` before a Black move that starts the line, `""` otherwise.
+ */
+export function numberedMoves(fen: string, sans: string[]): { prefix: string; san: string }[] {
+  const parts = fen.split(' ');
+  let white = parts[1] !== 'b';
+  let n = Number(parts[5]) || 1;
+  return sans.map((san, i) => {
+    const prefix = white ? `${n}.` : i === 0 ? `${n}…` : '';
+    if (!white) n++;
+    white = !white;
+    return { prefix, san };
+  });
+}
+
+/** A line as text with move numbers, e.g. `"3… Nf6 4. Qxf7#"`. */
+export function formatLine(fen: string, sans: string[]): string {
+  return numberedMoves(fen, sans).map(m => (m.prefix ? `${m.prefix} ${m.san}` : m.san)).join(' ');
+}

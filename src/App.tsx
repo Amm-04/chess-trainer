@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
-import ComingSoon from './ui/pages/ComingSoon';
 import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
+import ReviewPage from './ui/pages/ReviewPage';
 import SettingsPage from './ui/pages/SettingsPage';
 
 export type Page =
@@ -23,7 +23,7 @@ export default function App() {
   const [engine, setEngine] = useState<Engine | null>(null);
   // The shared engine is created in an effect (never during render) the first time a page needs it.
   useEffect(() => {
-    if (page.name === 'play') setEngine(getSharedEngine());
+    if (page.name === 'play' || page.name === 'review') setEngine(getSharedEngine());
   }, [page.name]);
 
   return (
@@ -43,7 +43,9 @@ export default function App() {
       <main>
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
         {page.name === 'library' && <LibraryPage navigate={setPage} />}
-        {page.name === 'review' && <ComingSoon title="Review" />}
+        {page.name === 'review' && engine && (
+          <ReviewPage key={page.gameId} gameId={page.gameId} engine={engine} navigate={setPage} />
+        )}
         {page.name === 'settings' && <SettingsPage />}
       </main>
     </div>

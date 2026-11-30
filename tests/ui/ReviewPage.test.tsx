@@ -1,0 +1,262 @@
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Chess } from 'chess.js';
+import { clear } from 'idb-keyval';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { analyzeGame } from '../../src/analysis/analyzeGame';
+import type { EngineLine } from '../../src/analysis/types';
+import { EngineError } from '../../src/engine/engine';
+import type { AnalyseOptions, Engine } from '../../src/engine/engine';
+import type { ImportedGame } from '../../src/import/pgn';
+import { getAnalysis, saveAnalysis, saveGames, store } from '../../src/storage/db';
+import ReviewPage from '../../src/ui/pages/ReviewPage';
+import { FakeEngine } from '../fixtures/fakeEngine';
+import { SCHOLAR, scholarFixture } from '../fixtures/scholar';
+
+// Drag and drop is impractical in jsdom: a stand-in Board exposes what it was asked to draw.
+vi.mock('../../src/ui/components/Board', () => ({
+  default: ({ fen, arrows, orientation }: { fen: string; arrows?: unknown[]; orientation: string }) => (
+    <div data-testid="board" data-fen={fen} data-orientation={orientation} data-arrows={JSON.stringify(arrows ?? [])} />
+  ),
+}));
+
+/**
+ * Engine answering from an fen -> lines map. Calls beyond `limit` wait until `release()`;
+ * every call rejects with AbortError when its signal aborts. Infinite searches report their
+ * lines through onUpdate and then keep "searching" until aborted.
+ */
+class ControlledEngine implements Engine {
+  calls: { fen: string; opts: AnalyseOptions; signal?: AbortSignal }[] = [];
+  aborts = 0;
+  limit = Infinity;
+  fail: Error | null = null;
+  private waiting: (() => void)[] = [];
+  constructor(private map: Map<string, EngineLine[]>) {}
+
+  analyse(fen: string, opts: AnalyseOptions, onUpdate?: (l: EngineLine[]) => void,
+          signal?: AbortSignal): Promise<EngineLine[]> {
+    this.calls.push({ fen, opts, signal });
+    const n = this.calls.length;
+    return new Promise((resolve, reject) => {
+      const onAbort = () => { this.aborts++; reject(new DOMException('Aborted', 'AbortError')); };
+      if (signal?.aborted) { onAbort(); return; }
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const go = () => {
+        if (signal?.aborted) return;
+        const lines = this.map.get(fen);
+        if (opts.infinite && lines) { onUpdate?.(lines); return; }
+        signal?.removeEventListener('abort', onAbort);
+        if (this.fail) reject(this.fail);
+        else if (lines) resolve(lines);
+        else reject(new Error(`unknown FEN ${fen}`));
+      };
+      if (n > this.limit) this.waiting.push(go);
+      else void Promise.resolve().then(go);
+    });
+  }
+  release() { this.limit = Infinity; this.waiting.splice(0).forEach(go => go()); }
+  setOption(): void {}
+  newGame(): void {}
+  dispose(): void {}
+}
+
+const GAME: ImportedGame = {
+  id: 'g', site: 'lichess', white: 'alice_test', black: 'bob_test', result: '1-0', date: '2024.01.01',
+  sanMoves: SCHOLAR, pgn: '', importedAt: 0, source: 'paste',
+};
+
+function setUsername(name: string) {
+  localStorage.setItem('chess-trainer:settings', JSON.stringify({ usernames: { lichess: name }, depth: 16, showBothSides: false }));
+}
+
+function renderReview(engine: Engine) {
+  return render(<ReviewPage gameId="g" engine={engine} navigate={vi.fn()} />);
+}
+
+const board = () => screen.getByTestId('board');
+const panel = () => screen.getByRole('region', { name: 'Move explanation' });
+
+async function waitComplete() {
+  await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: true }));
+  await waitFor(() => expect(screen.queryByText(/Analyzing…/)).not.toBeInTheDocument());
+}
+
+afterEach(() => { cleanup(); });
+beforeEach(async () => {
+  await clear(store);
+  localStorage.clear();
+  await saveGames([GAME]);
+});
+
+describe('ReviewPage', () => {
+  test('shows progress then explanation for the blunder', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.limit = 0;
+    renderReview(engine);
+    expect(await screen.findByText('Analyzing… 0 / 8')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    act(() => engine.release());
+    await waitComplete();
+
+    fireEvent.click(screen.getByRole('button', { name: /next mistake/i }));
+    expect(within(panel()).getByText('Move 3 (you, Black): Nf6??')).toBeInTheDocument();
+    expect(within(panel()).getByText(/BLUNDER/i)).toBeInTheDocument();
+    expect(within(panel()).getByText(/This allows checkmate in 1/)).toBeInTheDocument();
+    expect(within(panel()).getByText(/Better was g6/)).toBeInTheDocument();
+    expect(board()).toHaveAttribute('data-orientation', 'black');
+    const arrows = JSON.parse(board().dataset.arrows!);
+    expect(arrows).toEqual([
+      { from: 'g8', to: 'f6', kind: 'played' },
+      { from: 'g7', to: 'g6', kind: 'best' },
+      { from: 'h5', to: 'f7', kind: 'reply' },
+    ]);
+    // summary for both players
+    const summary = screen.getByRole('table', { name: 'Summary' });
+    expect(within(summary).getByText('You (Black)')).toBeInTheDocument();
+    expect(within(summary).getByText('Opponent (White)')).toBeInTheDocument();
+  });
+
+  test('unmount aborts analysis and saves nothing', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.limit = 2;
+    const { unmount } = renderReview(engine);
+    await waitFor(() => expect(engine.calls).toHaveLength(3));
+    unmount();
+    expect(engine.calls[2].signal?.aborted).toBe(true);
+    expect(engine.aborts).toBe(1);
+    await new Promise(r => setTimeout(r, 20));
+    expect(await getAnalysis('g', 16)).toBeUndefined();
+  });
+
+  test('cancel keeps a partial analysis with Resume, which re-runs to completion', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.limit = 3;
+    renderReview(engine);
+    expect(await screen.findByText('Analyzing… 3 / 8')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const resume = await screen.findByRole('button', { name: 'Resume' });
+    await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: false }));
+    expect((await getAnalysis('g', 16))?.moves).toHaveLength(2);
+
+    act(() => engine.release());
+    fireEvent.click(resume);
+    await waitComplete();
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+  });
+
+  test('a cached analysis opens without running the engine', async () => {
+    setUsername('bob_test');
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
+      new FakeEngine(scholarFixture().map), { depth: 16 });
+    await saveAnalysis(a);
+    const engine = new ControlledEngine(new Map());
+    renderReview(engine);
+    expect(await screen.findByRole('table', { name: 'Summary' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nf6??' })).toBeInTheDocument();
+    expect(engine.calls).toHaveLength(0);
+  });
+
+  test('a cached partial analysis shows Resume', async () => {
+    setUsername('bob_test');
+    await saveAnalysis({ gameId: 'g', depth: 16, version: 1, complete: false, moves: [],
+      accuracy: { w: 100, b: 100 }, counts: { w: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 }, b: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 } } });
+    const engine = new ControlledEngine(scholarFixture().map);
+    renderReview(engine);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitComplete();
+  });
+
+  test('asks which side the user was when it is unknown', async () => {
+    const engine = new ControlledEngine(scholarFixture().map);
+    renderReview(engine);
+    expect(await screen.findByText('Which side were you?')).toBeInTheDocument();
+    expect(engine.calls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Black' }));
+    await waitComplete();
+    fireEvent.click(screen.getByRole('button', { name: /next mistake/i }));
+    expect(within(panel()).getByText('Move 3 (you, Black): Nf6??')).toBeInTheDocument();
+  });
+
+  test('an engine failure shows its message with Retry', async () => {
+    setUsername('bob_test');
+    const engine = new ControlledEngine(scholarFixture().map);
+    engine.fail = new EngineError('The chess engine failed to load.');
+    renderReview(engine);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chess engine failed to load.');
+    expect(screen.queryByText(/Analyzing…/)).not.toBeInTheDocument();
+    engine.fail = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitComplete();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('keyboard and move list navigation', async () => {
+    setUsername('bob_test');
+    const { fens, map } = scholarFixture();
+    renderReview(new ControlledEngine(map));
+    await waitComplete();
+    expect(board()).toHaveAttribute('data-fen', fens[0]);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(board()).toHaveAttribute('data-fen', fens[1]);
+    expect(screen.getByRole('button', { name: 'e4★' })).toHaveAttribute('aria-current', 'true');
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(board()).toHaveAttribute('data-fen', fens[7]);
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(board()).toHaveAttribute('data-fen', fens[6]);
+    fireEvent.keyDown(window, { key: 'Home' });
+    expect(board()).toHaveAttribute('data-fen', fens[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bc4★' }));
+    expect(board()).toHaveAttribute('data-fen', fens[3]);
+  });
+
+  test('Show line steps through the reply; Try it opens a live analysis board', async () => {
+    setUsername('bob_test');
+    const { fens, map } = scholarFixture();
+    const afterG6 = new Chess(fens[5]);
+    afterG6.move('g6');
+    map.set(afterG6.fen(), [{ multipv: 1, depth: 12, eval: { cp: 40 }, pv: ['h5f3'] }]);
+    const engine = new ControlledEngine(map);
+    renderReview(engine);
+    await waitComplete();
+    fireEvent.click(screen.getByRole('button', { name: /next mistake/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show line ▶' }));
+    expect(board()).toHaveAttribute('data-fen', fens[7]);
+    expect(within(panel()).getByText(/4\. Qxf7#/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous line move' }));
+    expect(board()).toHaveAttribute('data-fen', fens[6]);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(board()).toHaveAttribute('data-fen', fens[6]);
+
+    const before = engine.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Try it' }));
+    expect(board()).toHaveAttribute('data-fen', fens[5]);
+    await waitFor(() => expect(engine.calls).toHaveLength(before + 1));
+    expect(engine.calls[before].opts).toMatchObject({ infinite: true, multiPV: 3 });
+    expect(await screen.findByText('−0.3')).toBeInTheDocument();
+    expect(screen.getByText('Depth 10')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play g6' }));
+    expect(engine.calls[before].signal?.aborted).toBe(true);
+    expect(board()).toHaveAttribute('data-fen', afterG6.fen());
+    expect(await screen.findByText('+0.4')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to game' }));
+    expect(engine.calls[before + 1].signal?.aborted).toBe(true);
+    expect(board()).toHaveAttribute('data-fen', fens[6]);
+  });
+
+  test("the opponent's mistakes are not explained or navigated unless both sides are on", async () => {
+    setUsername('alice_test');
+    renderReview(new ControlledEngine(scholarFixture().map));
+    await waitComplete();
+    expect(screen.getByRole('button', { name: /next mistake/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Nf6??' }));
+    expect(within(panel()).getByText('Move 3 (your opponent, Black): Nf6??')).toBeInTheDocument();
+    expect(within(panel()).getByText(/explanations for your opponent's moves are hidden/i)).toBeInTheDocument();
+    expect(within(panel()).queryByText(/This allows checkmate/)).not.toBeInTheDocument();
+  });
+});
