@@ -21,7 +21,7 @@ interface Voice {
   Poss: string;          // "Your" / "Their"
   poss: string;          // "your" / "their"
   isNow: string;         // "you're" / "your opponent is"
-  endsUp: string;        // "you end up" / "your opponent ends up"
+  loses: string;         // "you lose" / "your opponent loses"
   moverOpponent: string; // the mover's opponent, possessive: "your opponent's" / "your"
   moverOpponentObj: string; // the mover's opponent, object: "your opponent" / "you"
 }
@@ -29,11 +29,11 @@ interface Voice {
 const VOICES: Record<ExplainOptions['perspective'], Voice> = {
   you: {
     Subj: 'You', subj: 'you', Poss: 'Your', poss: 'your', isNow: "you're",
-    endsUp: 'you end up', moverOpponent: "your opponent's", moverOpponentObj: 'your opponent',
+    loses: 'you lose', moverOpponent: "your opponent's", moverOpponentObj: 'your opponent',
   },
   opponent: {
     Subj: 'Your opponent', subj: 'your opponent', Poss: 'Their', poss: 'their', isNow: 'your opponent is',
-    endsUp: 'your opponent ends up', moverOpponent: 'your', moverOpponentObj: 'you',
+    loses: 'your opponent loses', moverOpponent: 'your', moverOpponentObj: 'you',
   },
 };
 
@@ -97,6 +97,25 @@ function topTwo(targets: { piece: PieceSymbol }[]): [string, string] {
   return [pieceName(sorted[0].piece), pieceName(sorted[1].piece)];
 }
 
+/** SAN for `uci` in `fen`, or null if the move is illegal there. */
+function safeSan(fen: string, uci: string): string | null {
+  try {
+    return uciToSan(fen, uci);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `"checkmate in {n}: {line}"` when the first n*2−1 plies of `pv` are legal and end in mate
+ * (SAN ends with '#'); otherwise just `"checkmate in {n}"`, since an unverified line is not shown.
+ */
+function mateText(fen: string, pv: string[], n: number): string {
+  const sans = lineToSan(fen, pv.slice(0, n * 2 - 1));
+  const verified = sans.length > 0 && sans[sans.length - 1].endsWith('#');
+  return verified ? `checkmate in ${n}: ${sans.join(' ')}` : `checkmate in ${n}`;
+}
+
 interface Why { motif: Motif; why: string }
 
 function explainWhy(m: AnalyzedMove, v: Voice): Why {
@@ -104,12 +123,18 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   const opp = other(mover);
   const reply = m.replyLine;
   const replyPv = reply?.pv ?? [];
+  // "worse" for an inaccuracy, "much worse" for a mistake or blunder
+  const worse = m.label === 'inaccuracy' ? 'worse' : 'much worse';
+  const fallback = `No immediate tactic, but the engine rates this position ${worse} for ${v.subj}.`;
 
   if (!reply || replyPv.length === 0) {
     if (new Chess(m.fenAfter).isStalemate()) {
+      const wasWinning = winPercent(m.evalBefore, mover) >= 70;
       return {
         motif: 'positional',
-        why: `This stalemates ${v.moverOpponentObj} — the game is a draw instead of a win.`,
+        why: wasWinning
+          ? `This stalemates ${v.moverOpponentObj} — the game is a draw instead of a win.`
+          : `This stalemates ${v.moverOpponentObj}, so the game ends in a draw.`,
       };
     }
   }
@@ -117,23 +142,19 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   // allowed-mate
   if (reply) {
     const n = mateIn(reply.eval, opp);
-    const line = n !== null ? sanLine(m.fenAfter, replyPv.slice(0, n * 2 - 1)) : '';
-    if (n !== null && line) return { motif: 'allowed-mate', why: `This allows checkmate in ${n}: ${line}.` };
+    if (n !== null) return { motif: 'allowed-mate', why: `This allows ${mateText(m.fenAfter, replyPv, n)}.` };
   }
 
   // missed-mate
-  const bestPv = m.bestLines[0]?.pv ?? [];
   const missedN = mateIn(m.evalBefore, mover);
   const playedMates = mateIn(m.evalAfter, mover) !== null
     || (m.evalAfter.mate === 0 && m.evalAfter.matedSide === opp);
   if (missedN !== null && !playedMates) {
-    const line = sanLine(m.fenBefore, bestPv.slice(0, missedN * 2 - 1));
-    if (line) return { motif: 'missed-mate', why: `${v.Subj} had checkmate in ${missedN}: ${line}.` };
+    const bestPv = m.bestLines[0]?.pv ?? [];
+    return { motif: 'missed-mate', why: `${v.Subj} had ${mateText(m.fenBefore, bestPv, missedN)}.` };
   }
 
-  if (!reply || replyPv.length === 0) {
-    return { motif: 'positional', why: `No immediate tactic, but the engine rates this position much worse for ${v.subj}.` };
-  }
+  if (!reply || replyPv.length === 0) return { motif: 'positional', why: fallback };
 
   const first = replyPv[0];
   const fenReply = afterMove(m.fenAfter, first);
@@ -189,23 +210,24 @@ function explainWhy(m: AnalyzedMove, v: Voice): Why {
   if (lossSwing <= -2) {
     return {
       motif: 'material-loss',
-      why: `After ${sanLine(m.fenAfter, shown)}, ${v.endsUp} ${points(-lossSwing)} of material down.`,
+      why: `After ${sanLine(m.fenAfter, shown)}, ${v.loses} ${points(-lossSwing)} of material.`,
     };
   }
 
   const main = sanLine(m.fenAfter, shown);
-  const lineText = main ? ` Its main line is: ${main}.` : '';
-  return { motif: 'positional', why: `No immediate tactic, but the engine rates this position much worse for ${v.subj}.${lineText}` };
+  return { motif: 'positional', why: main ? `${fallback} Its main line is: ${main}.` : fallback };
 }
 
 function explainBetter(m: AnalyzedMove, playedMotif: Motif, v: Voice): string {
   const best = m.bestLines[0];
   if (!best || best.pv.length === 0) return '';
+  const bestSan = safeSan(m.fenBefore, best.pv[0]);
+  if (bestSan === null) return '';
   const mover = m.color;
-  const head = `Better was ${uciToSan(m.fenBefore, best.pv[0])} (${evalText(best.eval, mover)}). `;
+  const head = `Better was ${bestSan} (${evalText(best.eval, mover)}). `;
 
   const n = mateIn(best.eval, mover);
-  if (n !== null) return `${head}It leads to checkmate in ${n}.`;
+  if (n !== null) return `${head}It leads to ${mateText(m.fenBefore, best.pv, n)}.`;
 
   const shown = cappedLine(m.fenBefore, best.pv);
   const gain = materialSwing(m.fenBefore, shown, mover, Infinity);
@@ -237,7 +259,7 @@ function arrows(m: AnalyzedMove): Arrow[] {
   };
   out.push({ ...sq(m.uci), kind: 'played' });
   const best = m.bestLines[0]?.pv[0];
-  if (best && best !== m.uci) out.push({ ...sq(best), kind: 'best' });
+  if (best && best !== m.uci && safeSan(m.fenBefore, best) !== null) out.push({ ...sq(best), kind: 'best' });
   const reply = m.replyLine?.pv[0];
   if (reply) out.push({ ...sq(reply), kind: 'reply' });
   return out;

@@ -38,7 +38,7 @@ describe('mates', () => {
     const e = explain(MISSED_MATE_CASE, P);
     expect(e.motif).toBe('missed-mate');
     expect(e.why).toBe('You had checkmate in 1: Qxf7#.');
-    expect(e.better).toBe('Better was Qxf7# (M1). It leads to checkmate in 1.');
+    expect(e.better).toBe('Better was Qxf7# (M1). It leads to checkmate in 1: Qxf7#.');
   });
 
   test('missed mate, opponent perspective', () =>
@@ -85,23 +85,23 @@ describe('material-loss', () => {
   test('skewer line → material-loss with plural points', () => {
     const e = explain(MATERIAL_LOSS_CASE, P);
     expect(e.motif).toBe('material-loss');
-    expect(e.why).toBe('After Bb5+ Ke3 Bxf1, you end up 5 points of material down.');
+    expect(e.why).toBe('After Bb5+ Ke3 Bxf1, you lose 5 points of material.');
   });
 
   test('opponent perspective conjugates the verb', () =>
-    expect(explain(MATERIAL_LOSS_CASE, OPP).why).toBe('After Bb5+ Ke3 Bxf1, your opponent ends up 5 points of material down.'));
+    expect(explain(MATERIAL_LOSS_CASE, OPP).why).toBe('After Bb5+ Ke3 Bxf1, your opponent loses 5 points of material.'));
 });
 
 describe('positional and game-over', () => {
   test('positional fallback is used when no detector fires', () => {
     const e = explain(POSITIONAL_CASE, P);
     expect(e.motif).toBe('positional');
-    expect(e.why).toBe('No immediate tactic, but the engine rates this position much worse for you. Its main line is: e5 e4 Nf6.');
+    expect(e.why).toBe('No immediate tactic, but the engine rates this position worse for you. Its main line is: e5 e4 Nf6.');
     expect(e.better).toBe('Better was Nf3 (+0.3). Engine line: Nf3 d5 d4.');
   });
 
   test('positional fallback, opponent perspective', () =>
-    expect(explain(POSITIONAL_CASE, OPP).why).toMatch(/much worse for your opponent\. Its main line/));
+    expect(explain(POSITIONAL_CASE, OPP).why).toMatch(/rates this position worse for your opponent\. Its main line/));
 
   test('stalemating move', () => {
     const e = explain(STALEMATE_CASE, P);
@@ -113,7 +113,7 @@ describe('positional and game-over', () => {
   test('no reply line and no stalemate → fallback without a line', () => {
     const e = explain({ ...POSITIONAL_CASE, replyLine: undefined }, P);
     expect(e.motif).toBe('positional');
-    expect(e.why).toBe('No immediate tactic, but the engine rates this position much worse for you.');
+    expect(e.why).toBe('No immediate tactic, but the engine rates this position worse for you.');
   });
 });
 
@@ -126,8 +126,8 @@ describe('cost', () => {
   test('mover POV, Unicode minus, mate against', () =>
     expect(explain(ALLOW_MATE_CASE, P).cost).toBe('−0.3 → −M1. You\'re now losing.'));
 
-  test('zero shown as 0.0; roughly equal', () =>
-    expect(explain(SMALL_LOSS_CASE, P).cost).toBe('0.0 → −1.0. Roughly equal.'));
+  test('roughly equal', () =>
+    expect(explain(SMALL_LOSS_CASE, P).cost).toBe('+1.0 → −1.0. Roughly equal.'));
 
   test('now worse', () => expect(explain(FORK_CASE, P).cost).toBe('+3.0 → −2.5. You\'re now worse.'));
 
@@ -197,5 +197,46 @@ describe('better clause: fork', () => {
     // Same position, but the engine line stops after Nc7+ Kd7: no material won, so no fork claim.
     const m = { ...MISSED_FORK_CASE, bestLines: [{ ...MISSED_FORK_CASE.bestLines[0], pv: ['b5c7', 'e8d7'] }] };
     expect(explain(m, P).better).toBe('Better was Nc7+ (+6.0). Engine line: Nc7+ Kd7.');
+  });
+});
+
+describe('review fixes', () => {
+  test('mistake/blunder fallback says "much worse"', () => {
+    expect(FAKE_FORK_CASE.label).toBe('mistake');
+    expect(explain(FAKE_FORK_CASE, P).why)
+      .toBe('No immediate tactic, but the engine rates this position much worse for you. Its main line is: Qd7+ Kxd7.');
+  });
+
+  test('zero shown as 0.0', () => expect(explain(FAKE_FORK_CASE, P).cost).toBe('0.0 → −1.5. You\'re now worse.'));
+
+  test('stalemate from a position that was not winning', () => {
+    const m = { ...STALEMATE_CASE, evalBefore: { cp: 0 } };
+    expect(explain(m, P).why).toBe('This stalemates your opponent, so the game ends in a draw.');
+    expect(explain(m, OPP).why).toBe('This stalemates you, so the game ends in a draw.');
+  });
+
+  test('allowed mate with a truncated PV: no line shown', () => {
+    const m = { ...ALLOW_MATE_CASE, replyLine: { ...ALLOW_MATE_CASE.replyLine!, eval: { mate: 3 }, pv: ['c4b5'] } };
+    const e = explain(m, P);
+    expect(e.motif).toBe('allowed-mate');
+    expect(e.why).toBe('This allows checkmate in 3.');
+  });
+
+  test('missed mate with a truncated PV: no line shown in why or better', () => {
+    const m = {
+      ...MISSED_MATE_CASE,
+      evalBefore: { mate: 2 },
+      bestLines: [{ ...MISSED_MATE_CASE.bestLines[0], eval: { mate: 2 }, pv: ['d2d3'] }],
+    };
+    const e = explain(m, P);
+    expect(e.why).toBe('You had checkmate in 2.');
+    expect(e.better).toBe('Better was d3 (M2). It leads to checkmate in 2.');
+  });
+
+  test('illegal best move: no better sentence and no best arrow, no throw', () => {
+    const m = { ...POSITIONAL_CASE, bestLines: [{ ...POSITIONAL_CASE.bestLines[0], pv: ['a1a8'] }] };
+    const e = explain(m, P);
+    expect(e.better).toBe('');
+    expect(e.arrows.map(a => a.kind)).toEqual(['played', 'reply']);
   });
 });

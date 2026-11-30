@@ -24,7 +24,12 @@ export function buildCase(spec: CaseSpec): AnalyzedMove {
   if (spec.reply && playLine(fenAfter, spec.reply.pv).length !== spec.reply.pv.length) {
     throw new Error(`illegal reply line ${spec.reply.pv.join(' ')} from ${fenAfter}`);
   }
-  const winLoss = Math.max(0, winPercent(spec.evalBefore, color) - winPercent(spec.evalAfter, color));
+  // internal consistency: the engine's best eval is the eval before, the reply eval is the eval
+  // after, and the played move really is worse for the mover
+  if (JSON.stringify(spec.best.eval) !== JSON.stringify(spec.evalBefore)) throw new Error('best eval ≠ evalBefore');
+  if (spec.reply && JSON.stringify(spec.reply.eval) !== JSON.stringify(spec.evalAfter)) throw new Error('reply eval ≠ evalAfter');
+  const winLoss = winPercent(spec.evalBefore, color) - winPercent(spec.evalAfter, color);
+  if (winLoss <= 0) throw new Error(`played move ${spec.played} is not worse for the mover`);
   return {
     ply: 1, color, san: move.san, uci: spec.played,
     fenBefore: spec.fenBefore, fenAfter,
@@ -93,9 +98,9 @@ export const FORK_CASE = buildCase({
 export const FAKE_FORK_CASE = buildCase({
   fenBefore: '4k3/8/8/r7/8/8/8/3QK3 b - - 0 1',
   played: 'a5a4',
-  evalBefore: { cp: 0 }, evalAfter: { cp: -200 },
+  evalBefore: { cp: 0 }, evalAfter: { cp: 150 },
   best: { pv: ['a5e5', 'e1f2'], eval: { cp: 0 } },
-  reply: { pv: ['d1d7', 'e8d7'], eval: { cp: -200 } },
+  reply: { pv: ['d1d7', 'e8d7'], eval: { cp: 150 } },
 });
 
 // Black plays ...Nc6 and 2.Bb5 pins the knight to the king; the line wins it.
@@ -107,8 +112,8 @@ export const PIN_CASE = buildCase({
   reply: { pv: ['d3b5', 'e8e7', 'b5c6'], eval: { cp: 300 } },
 });
 
-// Black plays ...Nf1 (dropping the knight); 2.Ba4 "pins" a bishop that can simply capture it.
-// After the reply: 4k3/8/2b5/8/B7/8/8/4Kn2 b
+// Black plays ...Nf4; 2.Ba4 "pins" the c6 bishop, which can simply capture it.
+// After the reply: 4k3/8/2b5/8/B4n2/8/8/4K3 b. The (legal, not best-play) line then wins both black minor pieces.
 export const FAKE_PIN_CASE = buildCase({
   fenBefore: '4k3/8/2b5/8/8/1B6/4n3/4K3 b - - 0 1',
   played: 'e2f4',
@@ -131,7 +136,7 @@ export const POSITIONAL_CASE = buildCase({
 export const SMALL_LOSS_CASE = buildCase({
   fenBefore: '4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1',
   played: 'e1d2',
-  evalBefore: { cp: 0 }, evalAfter: { cp: -100 },
+  evalBefore: { cp: 100 }, evalAfter: { cp: -100 },
   best: { pv: ['e4d5', 'e8d7'], eval: { cp: 100 } },
   reply: { pv: ['d5e4', 'd2e3'], eval: { cp: -100 } },
 });
