@@ -162,6 +162,7 @@ export function importPgnText(
 
 /** Which side the user played, by case-insensitive username match for the game's site. */
 export function userColor(g: ImportedGame, names: { chesscom?: string; lichess?: string }): Color | null {
+  if (g.source === 'play') return g.white === 'You' ? 'w' : 'b';
   const name = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : undefined;
   const n = name?.trim().toLowerCase();
   if (!n) return null;

@@ -106,5 +106,10 @@ describe('userColor', () => {
     expect(userColor(g, { chesscom: 'gamma_test' })).toBeNull();
     expect(userColor(ok(GOOD), { chesscom: 'betatest', lichess: 'alphatest' })).toBe('b');
   });
+  test('play games: user is the side named You', () => {
+    const w = { ...g, source: 'play' as const, white: 'You', black: 'Stockfish level 3' };
+    expect(userColor(w, {})).toBe('w');
+    expect(userColor({ ...w, white: 'Stockfish level 3', black: 'You' }, {})).toBe('b');
+  });
   test('no match gives null', () => expect(userColor(g, {})).toBeNull());
 });
