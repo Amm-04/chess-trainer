@@ -146,3 +146,4 @@ textarea, input[type='text'] {
   .library { padding: 1rem; }
   .game-main { grid-template-columns: 1fr 1fr; }
 }
+.inline-field { display: flex; align-items: center; gap: 0.5rem; }

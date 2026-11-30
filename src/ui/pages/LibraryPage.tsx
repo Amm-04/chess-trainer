@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { userColor, type ImportedGame } from '../../import/pgn';
@@ -22,7 +22,9 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
   const [accuracy, setAccuracy] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
 
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
+    const req = ++latest.current;
     const list = await listGames();
     const acc: Record<string, number> = {};
     await Promise.all(list.map(async g => {
@@ -30,12 +32,16 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
       const a = c ? await getAnalysis(g.id, settings.depth) : undefined;
       if (a && c && a.complete) acc[g.id] = Math.round(a.accuracy[c]);
     }));
+    if (req !== latest.current) return; // superseded by a newer refresh, or unmounted
     setGames(list);
     setAccuracy(acc);
     setLoaded(true);
   }, [settings]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => { latest.current++; };
+  }, [refresh]);
 
   async function remove(g: ImportedGame) {
     if (!window.confirm('Delete this game?')) return;

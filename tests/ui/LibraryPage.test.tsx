@@ -3,8 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FetchError, fetchLichessPgn } from '../../src/import/fetchers';
-import { store } from '../../src/storage/db';
+import { listGames, store } from '../../src/storage/db';
 import LibraryPage from '../../src/ui/pages/LibraryPage';
+
+vi.mock('../../src/storage/db', async orig => {
+  const actual = await orig<typeof import('../../src/storage/db')>();
+  return { ...actual, listGames: vi.fn(actual.listGames) };
+});
 
 vi.mock('../../src/import/fetchers', async orig => {
   const actual = await orig<typeof import('../../src/import/fetchers')>();
@@ -20,7 +25,7 @@ const PGN = [
   game('bbbbbbbbb', 'carol_test', 'alice_test', '0-1', '1. d4 d5 2. c4'),
 ].join('\n\n');
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(async () => {
   await clear(store);
   localStorage.clear();
@@ -92,5 +97,32 @@ describe('LibraryPage', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
     fireEvent.click(within(screen.getAllByRole('listitem')[0]).getAllByRole('button')[0]);
     expect(navigate).toHaveBeenLastCalledWith({ name: 'review', gameId: expect.stringMatching(/^lichess:/) });
+  });
+
+  test('a stale refresh resolving late does not overwrite newer results', async () => {
+    render(<LibraryPage navigate={vi.fn()} />);
+    await pasteAndImport(PGN);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    const [first, second] = await listGames();
+
+    const defer = () => {
+      let resolve!: (v: Awaited<ReturnType<typeof listGames>>) => void;
+      const p = new Promise<Awaited<ReturnType<typeof listGames>>>(r => { resolve = r; });
+      return { p, resolve };
+    };
+    const older = defer();
+    const newer = defer();
+    vi.mocked(listGames).mockImplementationOnce(() => older.p).mockImplementationOnce(() => newer.p);
+
+    await pasteAndImport(PGN); // triggers the older refresh
+    await screen.findByText(/Imported 0 games/);
+    await pasteAndImport(PGN); // triggers the newer refresh
+    await waitFor(() => expect(vi.mocked(listGames)).toHaveBeenCalledTimes(4));
+
+    newer.resolve([first]);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+    older.resolve([first, second]);
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 });

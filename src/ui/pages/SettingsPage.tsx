@@ -27,32 +27,30 @@ export default function SettingsPage() {
       <p className="muted" role="status">{saved ? 'Saved' : ''}</p>
       <fieldset className="controls">
         <legend>Your usernames</legend>
-        <label>Chess.com username
-          <input type="text" autoComplete="off" value={s.usernames.chesscom ?? ''}
-            onChange={e => update({ ...s, usernames: { ...s.usernames, chesscom: e.target.value } })} />
-        </label>
-        <label>Lichess username
-          <input type="text" autoComplete="off" value={s.usernames.lichess ?? ''}
-            onChange={e => update({ ...s, usernames: { ...s.usernames, lichess: e.target.value } })} />
-        </label>
+        <label htmlFor="set-chesscom">Chess.com username</label>
+        <input id="set-chesscom" type="text" autoComplete="off" value={s.usernames.chesscom ?? ''}
+          onChange={e => update({ ...s, usernames: { ...s.usernames, chesscom: e.target.value } })} />
+        <label htmlFor="set-lichess">Lichess username</label>
+        <input id="set-lichess" type="text" autoComplete="off" value={s.usernames.lichess ?? ''}
+          onChange={e => update({ ...s, usernames: { ...s.usernames, lichess: e.target.value } })} />
       </fieldset>
       <fieldset className="controls">
         <legend>Analysis depth</legend>
         {DEPTHS.map(d => (
-          <label key={d.value} className="inline">
-            <input type="radio" name="depth" checked={s.depth === d.value}
+          <div key={d.value} className="inline-field">
+            <input id={`set-depth-${d.value}`} type="radio" name="depth" checked={s.depth === d.value}
               onChange={() => update({ ...s, depth: d.value })} />
-            {d.label}
-          </label>
+            <label htmlFor={`set-depth-${d.value}`}>{d.label}</label>
+          </div>
         ))}
       </fieldset>
       <fieldset className="controls">
         <legend>Review</legend>
-        <label className="inline">
-          <input type="checkbox" checked={s.showBothSides}
+        <div className="inline-field">
+          <input id="set-both" type="checkbox" checked={s.showBothSides}
             onChange={e => update({ ...s, showBothSides: e.target.checked })} />
-          Show both sides
-        </label>
+          <label htmlFor="set-both">Show both sides</label>
+        </div>
       </fieldset>
     </div>
   );
