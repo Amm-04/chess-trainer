@@ -93,7 +93,8 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     Promise.all([getGame(gameId), getAnalysis(gameId, settings.depth)]).then(([g, cached]) => {
       if (!alive) return;
       if (!g) { setPhase('notFound'); return; }
-      const c = userColor(g, settings.usernames);
+      // no username match (e.g. site 'other'): fall back to the side the cached analysis was made for
+      const c = userColor(g, settings.usernames) ?? cached?.userColor ?? null;
       setGame(g);
       setColor(c);
       const usable = cached && (c === null || sameSide(cached, c)) ? cached : null; // side unknown: checked on choice
@@ -279,7 +280,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       {!running && !error && phase === 'idle' && !analysis?.complete && (
         <div className="banner" role="status">
           <span>Analysis was stopped early. Only part of the game is rated.</span>
-          <button type="button" className="primary" onClick={() => startRun(game)}>Resume</button>
+          <button type="button" className="primary" onClick={() => startRun(game)}>Re-run analysis</button>
         </div>
       )}
 

@@ -134,21 +134,21 @@ describe('ReviewPage', () => {
     expect((await getAnalysis('g', 16))?.moves).toHaveLength(1);
   });
 
-  test('cancel keeps a partial analysis with Resume, which re-runs to completion', async () => {
+  test('cancel keeps a partial analysis with Re-run analysis, which re-runs to completion', async () => {
     setUsername('bob_test');
     const engine = new ControlledEngine(scholarFixture().map);
     engine.limit = 3;
     renderReview(engine);
     expect(await screen.findByText('Analyzing… 3 / 8')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    const resume = await screen.findByRole('button', { name: 'Resume' });
+    const resume = await screen.findByRole('button', { name: 'Re-run analysis' });
     await waitFor(async () => expect(await getAnalysis('g', 16)).toMatchObject({ complete: false }));
     expect((await getAnalysis('g', 16))?.moves).toHaveLength(2);
 
     act(() => engine.release());
     fireEvent.click(resume);
     await waitComplete();
-    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Re-run analysis' })).not.toBeInTheDocument();
   });
 
   test('a cached analysis opens without running the engine', async () => {
@@ -163,14 +163,26 @@ describe('ReviewPage', () => {
     expect(engine.calls).toHaveLength(0);
   });
 
-  test('a cached partial analysis shows Resume', async () => {
+  test('a cached partial analysis shows Re-run analysis', async () => {
     setUsername('bob_test');
     await saveAnalysis({ gameId: 'g', depth: 16, version: ANALYSIS_VERSION, complete: false, moves: [],
       accuracy: { w: 100, b: 100 }, counts: { w: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 }, b: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 } } });
     const engine = new ControlledEngine(scholarFixture().map);
     renderReview(engine);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-run analysis' }));
     await waitComplete();
+  });
+
+  test('a game from another site reuses the side stored with its cached analysis', async () => {
+    await saveGames([{ ...GAME, site: 'other' }]);
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
+      new FakeEngine(scholarFixture().map), { depth: 16 });
+    await saveAnalysis(a);
+    const engine = new ControlledEngine(new Map());
+    renderReview(engine);
+    expect(await screen.findByRole('table', { name: 'Summary' })).toBeInTheDocument();
+    expect(screen.queryByText('Which side were you?')).not.toBeInTheDocument();
+    expect(engine.calls).toHaveLength(0);
   });
 
   test('asks which side the user was when it is unknown', async () => {
@@ -209,14 +221,14 @@ describe('ReviewPage', () => {
     expect(screen.getByRole('button', { name: 'e4★' })).toBeInTheDocument();
   });
 
-  test('Resume closes an open analysis board before analysing', async () => {
+  test('Re-run analysis closes an open analysis board before analysing', async () => {
     setUsername('bob_test');
     const engine = new ControlledEngine(scholarFixture().map);
     engine.limit = 3;
     renderReview(engine);
     expect(await screen.findByText('Analyzing… 3 / 8')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    const resume = await screen.findByRole('button', { name: 'Resume' });
+    const resume = await screen.findByRole('button', { name: 'Re-run analysis' });
     act(() => engine.release());
 
     fireEvent.click(screen.getByRole('button', { name: 'e4★' }));
