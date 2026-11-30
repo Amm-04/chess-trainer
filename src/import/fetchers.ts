@@ -1,0 +1,81 @@
+export type FetchErrorKind = 'not-found' | 'rate-limited' | 'network' | 'empty';
+
+export class FetchError extends Error {
+  kind: FetchErrorKind;
+  constructor(kind: FetchErrorKind, message: string) {
+    super(message);
+    this.name = 'FetchError';
+    this.kind = kind;
+  }
+}
+
+type FetchFn = typeof fetch;
+
+function cleanName(username: string): string {
+  const u = username.trim();
+  if (!u) throw new FetchError('not-found', 'Enter a username first.');
+  return u;
+}
+
+/** Fetch a response, mapping failures to FetchError. `site` is the display name. */
+async function request(
+  fetchFn: FetchFn, url: string, init: RequestInit | undefined, site: string, username: string,
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = init ? await fetchFn(url, init) : await fetchFn(url);
+  } catch {
+    throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
+  }
+  if (res.ok) return res;
+  if (res.status === 404) throw new FetchError('not-found', `No ${site} user named "${username}".`);
+  if (res.status === 429) {
+    throw new FetchError('rate-limited', `${site} is rate-limiting requests — wait a minute and try again.`);
+  }
+  throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
+}
+
+async function readText(res: Response, site: string): Promise<string> {
+  try { return await res.text(); } catch {
+    throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
+  }
+}
+
+async function readJson<T>(res: Response, site: string): Promise<T> {
+  try { return (await res.json()) as T; } catch {
+    throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
+  }
+}
+
+const emptyError = (u: string) => new FetchError('empty', `No games found for "${u}".`);
+
+export async function fetchLichessPgn(username: string, max = 30, fetchFn: FetchFn = fetch): Promise<string> {
+  const u = cleanName(username);
+  const url = `https://lichess.org/api/games/user/${encodeURIComponent(u)}?max=${max}&clocks=false&evals=false&opening=false`;
+  const res = await request(fetchFn, url, { headers: { Accept: 'application/x-chess-pgn' } }, 'Lichess', u);
+  const text = (await readText(res, 'Lichess')).trim();
+  if (!text) throw emptyError(u);
+  return text;
+}
+
+interface ChessComGame { pgn?: string; rules?: string }
+
+export async function fetchChessComPgn(username: string, maxGames = 50, fetchFn: FetchFn = fetch): Promise<string> {
+  const u = cleanName(username);
+  const base = `https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`;
+  const list = await readJson<{ archives?: string[] }>(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
+  const archives = (list.archives ?? []).slice(-2).reverse(); // newest first, at most 2 months
+  const pgns: string[] = [];
+  for (const archiveUrl of archives) {
+    if (pgns.length >= maxGames) break;
+    const data = await readJson<{ games?: ChessComGame[] }>(
+      await request(fetchFn, archiveUrl, undefined, 'Chess.com', u), 'Chess.com');
+    const games = [...(data.games ?? [])].reverse(); // newest game is last within a month
+    for (const g of games) {
+      if (pgns.length >= maxGames) break;
+      if (g.rules === 'chess' && g.pgn) pgns.push(g.pgn.trim());
+    }
+  }
+  if (!pgns.length) throw emptyError(u);
+  return pgns.join('\n\n');
+}
