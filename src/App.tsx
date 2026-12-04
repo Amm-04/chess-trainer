@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
+import { useSoundSettings } from './sound/sounds';
 import AccountPage from './ui/pages/AccountPage';
 import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
@@ -17,6 +18,7 @@ export type Page =
   | { name: 'settings' };
 
 export default function App() {
+  useSoundSettings();
   const [page, setPage] = useState<Page>({ name: 'play' });
   const [engine, setEngine] = useState<Engine | null>(null);
   // The shared engine is created in an effect (never during render) the first time a page needs it.

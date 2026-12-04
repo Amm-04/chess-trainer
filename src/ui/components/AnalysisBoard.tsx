@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { EngineLine } from '../../analysis/types';
 import { lineToSan, numberedMoves, uciToSquares } from '../../chess/notation';
 import type { Engine } from '../../engine/engine';
+import { playSound, soundForMove } from '../../sound/sounds';
 import Board from './Board';
 import { whiteEvalText } from './EvalGraph';
 
@@ -53,7 +54,8 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
   const play = (from: string, to: string, promotion?: string): boolean => {
     try {
       const c = new Chess(fen);
-      c.move({ from, to, promotion });
+      const m = c.move({ from, to, promotion });
+      playSound(soundForMove(m));
       setHistory(h => [...h, c.fen()]);
       setLastMoves(l => [...l, { from: from as Square, to: to as Square }]);
       return true;

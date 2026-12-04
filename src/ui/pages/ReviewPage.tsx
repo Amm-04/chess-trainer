@@ -15,11 +15,13 @@ import Board, { type Highlight } from '../components/Board';
 import EvalGraph from '../components/EvalGraph';
 import ExplanationPanel, { isMistake, type LineView } from '../components/ExplanationPanel';
 import MoveList, { LABEL_INFO } from '../components/MoveList';
+import { useStepSound } from '../../sound/useMoveSounds';
 
 type Phase = 'loading' | 'notFound' | 'needColor' | 'running' | 'idle' | 'error';
 
 interface Props { gameId: string; engine: Engine; navigate: (page: Page) => void }
 
+const NO_MOVES: string[] = [];
 const SUMMARY_LABELS: MoveLabel[] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
 const SIDE = { w: 'White', b: 'Black' } as const;
 const other = (c: Color): Color => (c === 'w' ? 'b' : 'w');
@@ -159,6 +161,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
 
   const { fens, ucis } = useMemo(() => replay(game?.sanMoves ?? []), [game]);
   const lastPly = fens.length - 1;
+  useStepSound(game?.sanMoves ?? NO_MOVES, ply);
 
   const goTo = (p: number) => {
     setLine(null);
