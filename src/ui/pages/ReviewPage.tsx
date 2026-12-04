@@ -2,20 +2,25 @@ import { Chess, type Square } from 'chess.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import { analyzeGame } from '../../analysis/analyzeGame';
-import type { AnalyzedMove, Color, GameAnalysis, MoveLabel } from '../../analysis/types';
+import { explainerFor } from '../../analysis/explainerFor';
+import type { AnalyzedMove, Color, Eval, GameAnalysis, MoveLabel } from '../../analysis/types';
 import { START_FEN, lineToSan, playLine, uciToSquares } from '../../chess/notation';
 import type { Engine } from '../../engine/engine';
-import { explain } from '../../explain/ruleExplainer';
+import { useHoldEngine } from '../../engine/foreground';
 import type { Arrow } from '../../explain/types';
 import { userColor, type ImportedGame } from '../../import/pgn';
-import { getAnalysis, getGame, saveAnalysis } from '../../storage/db';
+import { getBestAnalysis, getGame, saveAnalysis } from '../../storage/db';
 import { useSettings } from '../../storage/SettingsContext';
 import AnalysisBoard from '../components/AnalysisBoard';
 import Board, { type Highlight } from '../components/Board';
-import EvalGraph from '../components/EvalGraph';
+import EvalGraph, { EvalBar } from '../components/EvalGraph';
 import ExplanationPanel, { isMistake, type LineView } from '../components/ExplanationPanel';
-import MoveList, { LABEL_INFO } from '../components/MoveList';
+import MoveList, { LABEL_INFO, LabelIcon } from '../components/MoveList';
 import { useStepSound } from '../../sound/useMoveSounds';
+import { Button } from '../kit/Button';
+import { cn } from '../kit/cn';
+import { FlipIcon } from '../kit/icons';
+import PlayerBar from '../play/PlayerBar';
 
 type Phase = 'loading' | 'notFound' | 'needColor' | 'running' | 'idle' | 'error';
 
@@ -25,6 +30,9 @@ const NO_MOVES: string[] = [];
 const SUMMARY_LABELS: MoveLabel[] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
 const SIDE = { w: 'White', b: 'Black' } as const;
 const other = (c: Color): Color => (c === 'w' ? 'b' : 'w');
+const SOLO = 'mx-4 my-6 flex max-w-xl flex-col gap-3 rounded-lg border border-line bg-surface p-5 sm:mx-auto';
+const ALERT = 'm-0 flex flex-wrap items-center gap-3 rounded-md border border-danger/45 bg-danger/12 px-3 py-2 text-sm text-danger-fg';
+const BANNER = 'm-0 flex flex-wrap items-center gap-3 rounded-md border border-line bg-raised px-3 py-2.5 text-sm';
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement
   && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
@@ -63,6 +71,7 @@ function squaresOf(uci: string | undefined): Partial<Record<Square, Highlight>> 
 }
 
 export default function ReviewPage({ gameId, engine, navigate }: Props) {
+  useHoldEngine();
   const [settings] = useSettings();
   const [phase, setPhase] = useState<Phase>('loading');
   const [game, setGame] = useState<ImportedGame | null>(null);
@@ -75,6 +84,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
   const [ply, setPly] = useState(0);
   const [line, setLine] = useState<LineView | null>(null);
   const [tryFen, setTryFen] = useState<string | null>(null);
+  const [flipped, setFlipped] = useState(false);
   const cancelRef = useRef<(() => void) | null>(null);
 
   const startRun = (g: ImportedGame) => {
@@ -89,14 +99,15 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     setRun(r => r + 1);
   };
 
-  // Load the game and any cached analysis at the settings depth.
+  // Load the game and the best stored analysis at any depth (e.g. a background depth-12 one).
+  const { usernames } = settings;
   useEffect(() => {
     let alive = true;
-    Promise.all([getGame(gameId), getAnalysis(gameId, settings.depth)]).then(([g, cached]) => {
+    Promise.all([getGame(gameId), getBestAnalysis(gameId)]).then(([g, cached]) => {
       if (!alive) return;
       if (!g) { setPhase('notFound'); return; }
       // no username match (e.g. site 'other'): fall back to the side the cached analysis was made for
-      const c = userColor(g, settings.usernames) ?? cached?.userColor ?? null;
+      const c = userColor(g, usernames) ?? cached?.userColor ?? null;
       setGame(g);
       setColor(c);
       const usable = cached && (c === null || sameSide(cached, c)) ? cached : null; // side unknown: checked on choice
@@ -113,7 +124,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       setPhase('error');
     });
     return () => { alive = false; };
-  }, [gameId, settings]);
+  }, [gameId, usernames]);
 
   // Run the analysis each time a run is requested; abort on unmount, game change or a new run.
   useEffect(() => {
@@ -131,10 +142,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     analyzeGame({ gameId: game.id, sanMoves: game.sanMoves, userColor: color }, engine, {
       depth: settings.depth,
       signal: ctrl.signal,
-      explainer: (m, all) => explain(m, {
-        perspective: m.color === color ? 'you' : 'opponent',
-        previous: all.find(x => x.ply === m.ply - 1),
-      }),
+      explainer: explainerFor(color),
       onProgress: (a, done, total) => {
         latest = a;
         if (!live()) return;
@@ -168,11 +176,13 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     setPly(Math.min(lastPly, Math.max(0, p)));
   };
 
-  // Keyboard navigation: ←/→ by ply, Home/End; not while typing or on the analysis board.
+  // Keyboard: F flips the board; ←/→ by ply and Home/End, except on the analysis board. Not while typing.
+  const onAnalysisBoard = tryFen !== null;
   useEffect(() => {
-    if (tryFen !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'f' || e.key === 'F') { setFlipped(f => !f); return; }
+      if (onAnalysisBoard) return;
       const step: Record<string, (p: number) => number> = {
         ArrowLeft: p => Math.max(0, p - 1),
         ArrowRight: p => Math.min(lastPly, p + 1),
@@ -187,15 +197,15 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tryFen, lastPly]);
+  }, [onAnalysisBoard, lastPly]);
 
-  if (phase === 'loading') return <div className="panel solo"><p className="muted">Loading game…</p></div>;
+  if (phase === 'loading') return <div className={SOLO}><p className="m-0 text-muted">Loading game…</p></div>;
   if (phase === 'notFound' || !game) {
     return (
-      <div className="panel solo" role="alert">
-        <h1>{error ? "Couldn't open this game" : 'Game not found'}</h1>
-        {error && <p>{error}</p>}
-        <button type="button" onClick={() => navigate({ name: 'library' })}>Back to library</button>
+      <div className={SOLO} role="alert">
+        <h1 className="m-0 text-xl font-bold tracking-tight">{error ? "Couldn't open this game" : 'Game not found'}</h1>
+        {error && <p className="m-0">{error}</p>}
+        <div><Button onClick={() => navigate({ name: 'library' })}>Back to library</Button></div>
       </div>
     );
   }
@@ -206,19 +216,19 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       else startRun(game);
     };
     return (
-      <div className="panel solo">
-        <h1>Which side were you?</h1>
-        <p className="muted">{game.white} (White) vs {game.black} (Black)</p>
-        <div className="controls row">
-          <button type="button" className="primary" onClick={() => choose('w')}>White</button>
-          <button type="button" className="primary" onClick={() => choose('b')}>Black</button>
+      <div className={SOLO}>
+        <h1 className="m-0 text-xl font-bold tracking-tight">Which side were you?</h1>
+        <p className="m-0 text-muted">{game.white} (White) vs {game.black} (Black)</p>
+        <div className="flex gap-2">
+          <Button variant="primary" onClick={() => choose('w')}>White</Button>
+          <Button variant="primary" onClick={() => choose('b')}>Black</Button>
         </div>
-        <p className="muted">Set your usernames in Settings to skip this question.</p>
+        <p className="m-0 text-sm text-muted">Set your usernames in Settings to skip this question.</p>
       </div>
     );
   }
 
-  const orientation = color === 'w' ? 'white' : 'black';
+  const orientation = (color === 'w') !== flipped ? 'white' : 'black';
   const moves = analysis?.moves ?? [];
   const running = phase === 'running';
   const m: AnalyzedMove | undefined = moves[ply - 1];
@@ -253,103 +263,162 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
   } else if (m) {
     arrows = moveArrows(m, showExplanation);
   }
+  // The eval bar follows the game position (not a line being stepped through).
+  const shownEval: Eval | undefined = line ? undefined : ply === 0 ? moves[0]?.evalBefore : m?.evalAfter;
 
   const youC = color;
   const oppC = other(color);
+  const topColor: Color = orientation === 'white' ? 'b' : 'w';
+  const playerName = (c: Color) => `${c === 'w' ? game.white : game.black}${c === color ? ' (you)' : ''}`;
+  const canDeeper = !!analysis?.complete && !running && settings.depth > analysis.depth;
 
-  return (
-    <div className="review">
-      <header className="review-head">
-        <div>
-          <h1>{game.white} vs {game.black}</h1>
-          <p className="muted">{game.result} · {game.date}</p>
-        </div>
-        <button type="button" onClick={() => navigate({ name: 'library' })}>Back to library</button>
-      </header>
+  const header = (
+    <header className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="m-0 truncate text-xl font-bold tracking-tight">{game.white} vs {game.black}</h1>
+        <p className="m-0 text-sm text-muted tabular-nums">{game.result}, {game.date}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button variant="ghost" size="icon" className="size-9" aria-label="Flip board" title="Flip board (F)"
+          onClick={() => setFlipped(f => !f)}>
+          <FlipIcon />
+        </Button>
+        <Button size="sm" onClick={() => navigate({ name: 'library' })}>Back to library</Button>
+      </div>
+    </header>
+  );
 
+  const notices = (
+    <>
       {error && (
-        <div className="alert alert-row" role="alert">
+        <div className={ALERT} role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => startRun(game)}>Retry</button>
+          <Button size="sm" className="ml-auto" onClick={() => startRun(game)}>Retry</Button>
         </div>
       )}
-      {saveError && <div className="alert" role="alert">{saveError}</div>}
-
+      {saveError && <div className={ALERT} role="alert">{saveError}</div>}
       {running && (
-        <div className="banner progress-row" role="status">
-          <span>{`Analyzing… ${progress.done} / ${progress.total}`}</span>
-          <progress value={progress.done} max={progress.total} aria-label="Analysis progress" />
-          <button type="button" onClick={() => cancelRef.current?.()}>Cancel</button>
+        <div className={BANNER} role="status">
+          <span className="font-semibold tabular-nums">{`Analyzing… ${progress.done} / ${progress.total}`}</span>
+          <span className="text-muted">at depth {settings.depth}</span>
+          <progress value={progress.done} max={progress.total} aria-label="Analysis progress"
+            className="h-1.5 min-w-24 flex-1 accent-accent" />
+          <Button size="sm" onClick={() => cancelRef.current?.()}>Cancel</Button>
         </div>
       )}
       {!running && !error && phase === 'idle' && !analysis?.complete && (
-        <div className="banner" role="status">
+        <div className={BANNER} role="status">
           <span>Analysis was stopped early. Only part of the game is rated.</span>
-          <button type="button" className="primary" onClick={() => startRun(game)}>Re-run analysis</button>
+          <Button size="sm" variant="primary" className="ml-auto" onClick={() => startRun(game)}>Re-run analysis</Button>
         </div>
       )}
+    </>
+  );
 
-      {analysis && analysis.moves.length > 0 && (
-        <table className="summary" aria-label="Summary">
-          <thead>
-            <tr>
-              <th scope="col">Player</th>
-              <th scope="col">Accuracy</th>
+  const summary = analysis && analysis.moves.length > 0 && (
+    <section aria-label="Game summary" className="rounded-lg border border-line bg-surface">
+      <table aria-label="Summary" className="w-full border-collapse text-sm tabular-nums">
+        <thead>
+          <tr className="border-b border-line text-xs text-muted">
+            <th scope="col" className="py-2 pl-4 text-left font-semibold">Player</th>
+            <th scope="col" className="px-1 py-2 text-right font-semibold">Accuracy</th>
+            {SUMMARY_LABELS.map(l => (
+              <th key={l} scope="col" title={LABEL_INFO[l].name} className="w-8 px-0.5 py-2 last:pr-3">
+                <span className="flex justify-center"><LabelIcon label={l} /></span>
+                <span className="sr-only">{LABEL_INFO[l].name}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {([[youC, `You (${SIDE[youC]})`], [oppC, `Opponent (${SIDE[oppC]})`]] as const).map(([c, name]) => (
+            <tr key={c} className="border-b border-line last:border-0">
+              <th scope="row" className="py-2.5 pl-4 text-left font-semibold whitespace-nowrap">{name}</th>
+              <td className="px-1 py-2.5 text-right text-base font-bold">{Math.round(analysis.accuracy[c])}%</td>
               {SUMMARY_LABELS.map(l => (
-                <th key={l} scope="col" className={`label-${l}`}>
-                  {LABEL_INFO[l].badge && <span className="badge">{LABEL_INFO[l].badge}</span>} {LABEL_INFO[l].name}
-                </th>
+                <td key={l} className={cn('px-0.5 py-2.5 text-center last:pr-3', analysis.counts[c][l] === 0 && 'text-subtle')}>
+                  {analysis.counts[c][l]}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {([[youC, `You (${SIDE[youC]})`], [oppC, `Opponent (${SIDE[oppC]})`]] as const).map(([c, name]) => (
-              <tr key={c}>
-                <th scope="row">{name}</th>
-                <td>{Math.round(analysis.accuracy[c])}%</td>
-                {SUMMARY_LABELS.map(l => <td key={l}>{analysis.counts[c][l]}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          ))}
+        </tbody>
+      </table>
+      {!running && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 border-t border-line px-4 py-2 text-xs text-muted">
+          <span>{`Analysed at depth ${analysis.depth}${analysis.complete ? '' : ' (part of the game)'}`}</span>
+          {canDeeper && (
+            <Button variant="ghost" size="sm" className="-my-1 ml-auto h-7 px-2 text-accent hover:text-accent-strong"
+              onClick={() => startRun(game)}>
+              Re-run deeper
+            </Button>
+          )}
+        </p>
       )}
+    </section>
+  );
 
+  const bar = (c: Color, edge: 'top' | 'bottom') => (
+    <PlayerBar edge={edge} color={c} name={playerName(c)} clockMs={null} />
+  );
+
+  // Header and notices stay mounted when the analysis board opens, so Re-run and Cancel keep working.
+  return (
+    <div className="flex flex-col">
+      <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-3 px-4 pt-4 md:px-6 md:pt-6">
+        {header}
+        {notices}
+      </div>
       {tryFen !== null ? (
         <AnalysisBoard fen={tryFen} orientation={orientation} engine={engine} onClose={() => setTryFen(null)} />
       ) : (
-        <div className="review-main">
-          <section className="board-col" aria-label="Chess board">
-            <Board fen={boardFen} orientation={orientation} arrows={arrows} highlights={highlights} lastMove={lastMove} draggable={false} />
-            <div className="controls row ply-nav">
-              <button type="button" aria-label="First move" onClick={() => goTo(0)} disabled={ply === 0}>⏮</button>
-              <button type="button" aria-label="Previous move" onClick={() => goTo(ply - 1)} disabled={ply === 0}>‹</button>
-              <button type="button" aria-label="Next move" onClick={() => goTo(ply + 1)} disabled={ply === lastPly}>›</button>
-              <button type="button" aria-label="Last move" onClick={() => goTo(lastPly)} disabled={ply === lastPly}>⏭</button>
+        <div className="mx-auto grid w-full max-w-[1320px] gap-5 pt-4 md:gap-6 md:p-6 md:pt-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
+          <div className="mx-auto flex w-full min-w-0 flex-col gap-3 md:max-w-[calc(100dvh-11rem)] xl:mx-0 xl:w-full xl:justify-self-end">
+            <section aria-label="Chess board" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 md:gap-x-2">
+              <div className="col-start-2">{bar(topColor, 'top')}</div>
+              <div className="row-start-2 pl-1 md:pl-0"><EvalBar value={shownEval} orientation={orientation} /></div>
+              <div className="row-start-2 [&_.board]:max-w-none [&_.board]:rounded-none">
+                <Board fen={boardFen} orientation={orientation} arrows={arrows} highlights={highlights} lastMove={lastMove} draggable={false} />
+              </div>
+              <div className="col-start-2">{bar(other(topColor), 'bottom')}</div>
+            </section>
+            <div className="flex items-center justify-center gap-1.5 px-4 md:px-0">
+              <Button variant="ghost" aria-label="First move" onClick={() => goTo(0)} disabled={ply === 0}>⏮</Button>
+              <Button aria-label="Previous move" className="w-16 text-lg" onClick={() => goTo(ply - 1)} disabled={ply === 0}>‹</Button>
+              <Button aria-label="Next move" className="w-16 text-lg" onClick={() => goTo(ply + 1)} disabled={ply === lastPly}>›</Button>
+              <Button variant="ghost" aria-label="Last move" onClick={() => goTo(lastPly)} disabled={ply === lastPly}>⏭</Button>
             </div>
-          </section>
-          <ExplanationPanel
-            ply={ply}
-            san={game.sanMoves[ply - 1]}
-            move={m}
-            userColor={color}
-            showExplanation={showExplanation}
-            line={line}
-            canShowLine={linePv.length > 0}
-            onShowLine={showLine}
-            onLineStep={d => setLine(l => (l ? { ...l, idx: Math.min(l.fens.length, Math.max(0, l.idx + d)) } : l))}
-            onLineBack={() => setLine(null)}
-            canTry={!!m && !running}
-            tryHint={running ? 'Available once the analysis finishes' : undefined}
-            onTryIt={() => { if (m) { setLine(null); setTryFen(m.fenBefore); } }}
-            prevMistake={prevMistake}
-            nextMistake={nextMistake}
-            onGoto={goTo}
-          />
+            <div className="px-4 md:px-0">
+              <EvalGraph moves={moves} totalPlies={lastPly} ply={ply} onSelect={goTo} marked={considered} />
+            </div>
+          </div>
+
+          <aside aria-label="Review panel" className="mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-4 px-4 pb-6 md:px-0 md:pb-0 xl:max-w-none">
+            {summary}
+            <ExplanationPanel
+              ply={ply}
+              san={game.sanMoves[ply - 1]}
+              move={m}
+              userColor={color}
+              showExplanation={showExplanation}
+              line={line}
+              canShowLine={linePv.length > 0}
+              onShowLine={showLine}
+              onLineStep={d => setLine(l => (l ? { ...l, idx: Math.min(l.fens.length, Math.max(0, l.idx + d)) } : l))}
+              onLineBack={() => setLine(null)}
+              canTry={!!m && !running}
+              tryHint={running ? 'Available once the analysis finishes' : undefined}
+              onTryIt={() => { if (m) { setLine(null); setTryFen(m.fenBefore); } }}
+              prevMistake={prevMistake}
+              nextMistake={nextMistake}
+              onGoto={goTo}
+            />
+            <section aria-label="Moves" className="rounded-lg border border-line bg-surface px-2 py-2">
+              <MoveList sans={game.sanMoves} moves={moves} ply={ply} onSelect={goTo} />
+            </section>
+          </aside>
         </div>
       )}
-
-      <EvalGraph moves={moves} totalPlies={lastPly} ply={ply} onSelect={goTo} marked={considered} />
-      <MoveList sans={game.sanMoves} moves={moves} ply={ply} onSelect={goTo} />
     </div>
   );
 }

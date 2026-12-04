@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { analyzeGame } from '../../src/analysis/analyzeGame';
 import { ANALYSIS_VERSION, type EngineLine } from '../../src/analysis/types';
 import { EngineError } from '../../src/engine/engine';
+import { engineHeld } from '../../src/engine/foreground';
 import type { AnalyseOptions, Engine } from '../../src/engine/engine';
 import type { ImportedGame } from '../../src/import/pgn';
 import { getAnalysis, saveAnalysis, saveGames, store } from '../../src/storage/db';
@@ -321,5 +322,47 @@ describe('ReviewPage', () => {
     expect(within(panel()).getByText('Move 3 (your opponent, Black): Nf6??')).toBeInTheDocument();
     expect(within(panel()).getByText(/explanations for your opponent's moves are hidden/i)).toBeInTheDocument();
     expect(within(panel()).queryByText(/This allows checkmate/)).not.toBeInTheDocument();
+  });
+
+  test('opens the best stored analysis (depth 12) without the engine and states its depth', async () => {
+    setUsername('bob_test'); // settings depth 16
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
+      new FakeEngine(scholarFixture().map), { depth: 12 });
+    await saveAnalysis(a);
+    const engine = new FakeEngine(new Map());
+    const { unmount } = renderReview(engine);
+    expect(await screen.findByText(/Analysed at depth 12/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nf6??' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-run deeper' })).toBeInTheDocument();
+    expect(engine.calls.length).toBe(0);
+    expect(engineHeld()).toBe(true);
+    unmount();
+    expect(engineHeld()).toBe(false);
+  });
+
+  test('Re-run deeper analyses at the settings depth', async () => {
+    setUsername('bob_test');
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
+      new FakeEngine(scholarFixture().map), { depth: 12 });
+    await saveAnalysis(a);
+    const engine = new ControlledEngine(scholarFixture().map);
+    renderReview(engine);
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-run deeper' }));
+    await waitComplete();
+    expect(engine.calls.length).toBeGreaterThan(0);
+    expect(engine.calls.every(c => c.opts.depth === 16)).toBe(true);
+    expect(screen.getByText(/Analysed at depth 16/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Re-run deeper' })).not.toBeInTheDocument();
+  });
+
+  test('F flips the board', async () => {
+    setUsername('bob_test');
+    renderReview(new ControlledEngine(scholarFixture().map));
+    await waitComplete();
+    expect(board()).toHaveAttribute('data-orientation', 'black');
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(board()).toHaveAttribute('data-orientation', 'white');
+    fireEvent.click(screen.getByRole('button', { name: 'Flip board' }));
+    expect(board()).toHaveAttribute('data-orientation', 'black');
   });
 });

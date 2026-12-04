@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AnalyzedMove, Eval } from '../../analysis/types';
 import { winPercent } from '../../analysis/winprob';
 import { evalText } from '../../explain/ruleExplainer';
+import { cn } from '../kit/cn';
 import { LABEL_INFO } from './MoveList';
 
 /** Eval as text from White's point of view: "+1.2", "−0.3", "M3", "−M3"; "#" once mated. */
@@ -21,7 +22,9 @@ interface Props {
   marked: (m: AnalyzedMove) => boolean;
 }
 
-const MARKED = new Set(['inaccuracy', 'mistake', 'blunder']);
+const DOT: Partial<Record<AnalyzedMove['label'], string>> = {
+  inaccuracy: 'bg-inaccuracy', mistake: 'bg-mistake', blunder: 'bg-blunder',
+};
 
 /** Inline SVG area chart of White's win% per ply, with mistake dots; click to jump to a ply. */
 export default function EvalGraph({ moves, totalPlies, ply, onSelect, marked }: Props) {
@@ -50,23 +53,65 @@ export default function EvalGraph({ moves, totalPlies, ply, onSelect, marked }: 
   };
 
   return (
-    <div className="eval-graph" role="group" aria-label="Evaluation graph"
+    <div role="group" aria-label="Evaluation graph"
+      className="relative h-20 cursor-pointer rounded-md border border-line bg-[#2a303b] md:h-24"
       onMouseMove={e => setHover(plyAt(e))}
       onMouseLeave={() => setHover(null)}
       onClick={e => { const p = plyAt(e); if (p !== null) onSelect(p); }}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <path d={area} className="eval-area" />
-        <line x1="0" y1="50" x2="100" y2="50" className="eval-mid" vectorEffect="non-scaling-stroke" />
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" className="block size-full rounded-md">
+        <path d={area} className="fill-[#e9ebef]" />
+        <line x1="0" y1="50" x2="100" y2="50" className="stroke-subtle [stroke-dasharray:3_3]" strokeWidth="1"
+          vectorEffect="non-scaling-stroke" />
         {ply <= last && (
-          <line x1={x(ply)} y1="0" x2={x(ply)} y2="100" className="eval-cursor" vectorEffect="non-scaling-stroke" />
+          <line x1={x(ply)} y1="0" x2={x(ply)} y2="100" className="stroke-accent" strokeWidth="2"
+            vectorEffect="non-scaling-stroke" />
         )}
       </svg>
-      {moves.map((m, i) => (marked(m) && MARKED.has(m.label) ? (
-        <span key={m.ply} aria-hidden="true" className={`eval-dot label-${m.label}`}
+      {moves.map((m, i) => (marked(m) && DOT[m.label] ? (
+        <span key={m.ply} aria-hidden="true"
+          className={cn('pointer-events-none absolute -mt-[5px] -ml-[5px] size-2.5 rounded-full border-2 border-canvas', DOT[m.label])}
           style={{ left: `${x(i + 1)}%`, top: `${y(values[i + 1])}%` }} />
       ) : null))}
       {hover !== null && (
-        <div className="eval-tip" style={{ left: `${x(hover)}%` }}>{tip(hover)}</div>
+        <div style={{ left: `${x(hover)}%` }}
+          className={cn(
+            'pointer-events-none absolute bottom-[calc(100%+6px)] z-10 rounded-sm',
+            // keep the tip inside the graph near either edge
+            x(hover) < 15 ? 'translate-x-0' : x(hover) > 85 ? '-translate-x-full' : '-translate-x-1/2',
+            'border border-line-strong bg-raised px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums',
+          )}>
+          {tip(hover)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Vertical bar beside the board: White's winning chances at the shown position, White's share
+ * at the bottom when the board is seen from White. Empty (neutral) while the position is unanalysed.
+ */
+export function EvalBar({ value, orientation }: { value?: Eval; orientation: 'white' | 'black' }) {
+  const white = value ? winPercent(value, 'w') : 50;
+  const text = value ? whiteEvalText(value) : '';
+  const whiteAhead = white >= 50;
+  const whiteAtBottom = orientation === 'white';
+  // the number sits at the end of the bar belonging to the side that is ahead
+  const textAtBottom = whiteAhead === whiteAtBottom;
+  return (
+    <div role="img" aria-label={value ? `Evaluation ${text} (White's view)` : 'Evaluation not available'}
+      className={cn('relative flex h-full w-4 overflow-hidden rounded-sm bg-[#3a3f4a] md:w-5',
+        whiteAtBottom ? 'flex-col-reverse' : 'flex-col')}>
+      <div className="bg-[#e9ebef] transition-[height] duration-300 ease-out motion-reduce:transition-none"
+        style={{ height: `${white}%` }} />
+      {text && (
+        <span aria-hidden="true" className={cn(
+          'absolute inset-x-0 text-center text-[9px] leading-none font-bold tabular-nums md:text-[10px]',
+          textAtBottom ? 'bottom-1' : 'top-1',
+          whiteAhead ? 'text-canvas' : 'text-fg',
+        )}>
+          {text.replace('+', '')}
+        </span>
       )}
     </div>
   );

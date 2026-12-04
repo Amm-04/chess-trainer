@@ -48,6 +48,36 @@ export async function getAnalysis(gameId: string, depth: number): Promise<GameAn
   return a && a.version === ANALYSIS_VERSION ? a : undefined;
 }
 
+/** Every stored analysis of the current version, with the game id parsed from its key. */
+async function currentAnalyses(): Promise<{ gameId: string; a: GameAnalysis }[]> {
+  const all = await entries<string, GameAnalysis>(store);
+  const out: { gameId: string; a: GameAnalysis }[] = [];
+  for (const [k, a] of all) {
+    if (!k.startsWith('analysis:')) continue;
+    const cut = k.lastIndexOf(':');
+    if (!/^\d+$/.test(k.slice(cut + 1))) continue;
+    if (a?.version === ANALYSIS_VERSION) out.push({ gameId: k.slice('analysis:'.length, cut), a });
+  }
+  return out;
+}
+
+/** The most useful stored analysis of a game at any depth: complete beats partial, then deeper wins. */
+export async function getBestAnalysis(gameId: string): Promise<GameAnalysis | undefined> {
+  let best: GameAnalysis | undefined;
+  for (const { gameId: id, a } of await currentAnalyses()) {
+    if (id !== gameId) continue;
+    if (!best || (a.complete && !best.complete) || (a.complete === best.complete && a.depth > best.depth)) best = a;
+  }
+  return best;
+}
+
+/** Ids of the games that have a complete analysis (current version) at any depth. */
+export async function listAnalysedGameIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const { gameId, a } of await currentAnalyses()) if (a.complete) ids.add(gameId);
+  return ids;
+}
+
 export function saveAnalysis(a: GameAnalysis): Promise<void> {
   return set(analysisKey(a.gameId, a.depth), a, store);
 }
