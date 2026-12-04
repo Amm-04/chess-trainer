@@ -67,7 +67,10 @@ function Filter({ label, value, onChange, options, className }: {
   );
 }
 
-export default function LibraryPage({ navigate }: { navigate: (p: Page) => void }) {
+/** The opening family, grouped as Account's openings report does: the name up to the first ':'. */
+const familyOf = (name: string) => name.split(':')[0].trim();
+
+export default function LibraryPage({ navigate, opening }: { navigate: (p: Page) => void; opening?: string }) {
   const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [accuracy, setAccuracy] = useState<Record<string, number>>({});
@@ -77,11 +80,14 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
   const [siteFilter, setSiteFilter] = useState('all');
   const [resultFilter, setResultFilter] = useState('all');
   const [classFilter, setClassFilter] = useState('all');
+  const [openingFilter, setOpeningFilter] = useState(opening);
   const [openings, setOpenings] = useState<OpeningIndex | null>(null);
+  const [openingsFailed, setOpeningsFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    loadOpenings().then(i => { if (alive) setOpenings(i); }).catch(() => { /* rows just show no opening name */ });
+    loadOpenings().then(i => { if (alive) setOpenings(i); })
+      .catch(() => { if (alive) setOpeningsFailed(true); /* rows just show no opening name */ });
     return () => { alive = false; };
   }, []);
 
@@ -128,10 +134,13 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
       if (siteFilter !== 'all' && g.site !== siteFilter) return false;
       if (resultFilter !== 'all' && outcome(g.result, c) !== resultFilter) return false;
       if (classFilter !== 'all' && timeClassOf(g.timeControl) !== classFilter) return false;
+      if (openingFilter !== undefined && familyOf(openingNames[g.id] ?? '') !== openingFilter) return false;
       return !q || g.white.toLowerCase().includes(q) || g.black.toLowerCase().includes(q);
     });
-  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter]);
+  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter, openingFilter, openingNames]);
 
+  // opening names load in their own chunk; until then an opening filter can't be applied
+  const waitingForOpenings = openingFilter !== undefined && openings === null && !openingsFailed;
   const noNames = !settings.usernames.chesscom.length && !settings.usernames.lichess.length;
   const openImport = () => setImportOpen(true);
 
@@ -167,7 +176,7 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
         </DialogContent>
       </Dialog>
 
-      {!loaded && (
+      {(!loaded || (waitingForOpenings && games.length > 0)) && (
         <div className="flex flex-col gap-2" aria-label="Loading games">
           {[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}
         </div>
@@ -187,17 +196,25 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
           <Filter label="Site" value={siteFilter} onChange={setSiteFilter} options={SITE_FILTERS} className="w-36" />
           <Filter label="Result" value={resultFilter} onChange={setResultFilter} options={RESULT_FILTERS} className="w-36" />
           <Filter label="Time class" value={classFilter} onChange={setClassFilter} options={CLASS_FILTERS} className="w-44" />
+          {openingFilter !== undefined && (
+            <button type="button" data-slot="filter-chip" aria-label={`Clear opening filter ${openingFilter}`}
+              onClick={() => setOpeningFilter(undefined)}
+              className="inline-flex h-10 max-w-full cursor-pointer items-center gap-2 rounded-md border border-accent/40 bg-accent/12 px-3 text-sm text-fg hover:border-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+              <span className="truncate"><span className="text-muted">Opening:</span> {openingFilter}</span>
+              <span aria-hidden="true" className="text-muted">✕</span>
+            </button>
+          )}
         </div>
       )}
 
-      {games.length > 0 && rows.length === 0 && (
+      {games.length > 0 && rows.length === 0 && !waitingForOpenings && (
         <p className="m-0 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
           No games match these filters
         </p>
       )}
 
       <ul aria-label="Games" className="m-0 flex list-none flex-col gap-2 p-0">
-        {rows.map(g => {
+        {!waitingForOpenings && rows.map(g => {
           const c = userColor(g, settings.usernames);
           const result = outcome(g.result, c);
           const chip = CHIP[result];

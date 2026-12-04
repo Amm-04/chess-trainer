@@ -365,4 +365,14 @@ describe('ReviewPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Flip board' }));
     expect(board()).toHaveAttribute('data-orientation', 'black');
   });
+
+  test('opens at the requested ply', async () => {
+    setUsername('bob_test');
+    const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
+      new FakeEngine(scholarFixture().map), { depth: 16 });
+    await saveAnalysis(a);
+    render(<ReviewPage gameId="g" ply={6} engine={new ControlledEngine(new Map())} navigate={vi.fn()} />);
+    await waitFor(() => expect(board()).toHaveAttribute('data-fen', scholarFixture().fens[6]));
+    expect(screen.getByRole('button', { name: 'Nf6??' })).toHaveAttribute('aria-current', 'true');
+  });
 });

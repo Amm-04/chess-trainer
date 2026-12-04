@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FetchError, fetchChessComGames, fetchLichessPgn } from '../../src/import/fetchers';
 import { listGames, saveAnalysis, saveGames, store } from '../../src/storage/db';
 import LibraryPage from '../../src/ui/pages/LibraryPage';
+import { importPgnText } from '../../src/import/pgn';
 
 vi.mock('../../src/storage/db', async orig => {
   const actual = await orig<typeof import('../../src/storage/db')>();
@@ -241,5 +242,17 @@ describe('LibraryPage', () => {
     expect(site).toHaveTextContent('Chess.com accuracy 93%');
     expect(own).toHaveTextContent('Accuracy 88%');
     expect(own).not.toHaveTextContent('Chess.com accuracy');
+  });
+
+  test('an opening filter from Account shows only that family, with a chip that clears it', async () => {
+    setUsernames({ lichess: ['alice_test'] });
+    await saveGames(importPgnText(PGN, 'paste').games);
+    render(<LibraryPage navigate={vi.fn()} opening="Queen's Gambit" />);
+    const chip = await screen.findByRole('button', { name: "Clear opening filter Queen's Gambit" });
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
+    expect(rowsNow()[0]).toHaveTextContent('carol_test');
+    fireEvent.click(chip);
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    expect(screen.queryByRole('button', { name: /Clear opening filter/ })).not.toBeInTheDocument();
   });
 });

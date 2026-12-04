@@ -26,7 +26,11 @@ import PlayerBar from '../play/PlayerBar';
 
 type Phase = 'loading' | 'notFound' | 'needColor' | 'running' | 'idle' | 'error';
 
-interface Props { gameId: string; engine: Engine; navigate: (page: Page) => void }
+interface Props {
+  gameId: string; engine: Engine; navigate: (page: Page) => void;
+  /** Position to open at (e.g. an example mistake from Account); clamped to the game. Default 0. */
+  ply?: number;
+}
 
 const NO_MOVES: string[] = [];
 const SUMMARY_LABELS: MoveLabel[] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
@@ -72,7 +76,7 @@ function squaresOf(uci: string | undefined): Partial<Record<Square, Highlight>> 
   return { [from]: 'played', [to]: 'played' };
 }
 
-export default function ReviewPage({ gameId, engine, navigate }: Props) {
+export default function ReviewPage({ gameId, engine, navigate, ply: initialPly = 0 }: Props) {
   useHoldEngine();
   const [settings] = useSettings();
   const [phase, setPhase] = useState<Phase>('loading');
@@ -114,7 +118,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       setColor(c);
       const usable = cached && (c === null || sameSide(cached, c)) ? cached : null; // side unknown: checked on choice
       setAnalysis(usable);
-      setPly(0);
+      setPly(Math.min(g.sanMoves.length, Math.max(0, Math.floor(initialPly))));
       setLine(null);
       setTryFen(null);
       if (!c) setPhase('needColor');
@@ -126,7 +130,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       setPhase('error');
     });
     return () => { alive = false; };
-  }, [gameId, usernames]);
+  }, [gameId, usernames, initialPly]);
 
   // Run the analysis each time a run is requested; abort on unmount, game change or a new run.
   useEffect(() => {

@@ -1,22 +1,37 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { useBackgroundAnalyzer } from './analysis/backgroundAnalyzer';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
 import { useSoundSettings } from './sound/sounds';
 import { useSettings } from './storage/SettingsContext';
-import AccountPage from './ui/pages/AccountPage';
 import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
 import ReviewPage from './ui/pages/ReviewPage';
 import SettingsPage from './ui/pages/SettingsPage';
 import AnalysisStatus, { hasAnalysisStatus } from './ui/shell/AnalysisStatus';
 import AppShell from './ui/shell/AppShell';
+import { Skeleton } from './ui/kit/Skeleton';
+
+// Account (charts, analytics) loads on first visit, in its own chunk.
+const AccountPage = lazy(() => import('./ui/pages/AccountPage'));
+
+function AccountFallback() {
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-6 md:px-8 md:py-10" aria-label="Loading account">
+      <Skeleton className="h-8 w-40" />
+      <div className="grid gap-4 md:grid-cols-2"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+      <Skeleton className="h-64" />
+    </div>
+  );
+}
 
 export type Page =
   | { name: 'play' }
-  | { name: 'library' }
-  | { name: 'review'; gameId: string }
+  /** `opening`: show only games of this opening family (as Account's openings report groups them). */
+  | { name: 'library'; opening?: string }
+  /** `ply`: open at this position instead of the start. */
+  | { name: 'review'; gameId: string; ply?: number }
   | { name: 'account' }
   | { name: 'settings' };
 
@@ -47,11 +62,15 @@ export default function App() {
           : undefined}
       >
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={navigate} />}
-        {page.name === 'library' && <LibraryPage navigate={navigate} />}
+        {page.name === 'library' && <LibraryPage key={page.opening ?? ''} navigate={navigate} opening={page.opening} />}
         {page.name === 'review' && engine && (
-          <ReviewPage key={page.gameId} gameId={page.gameId} engine={engine} navigate={navigate} />
+          <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={engine} navigate={navigate} />
         )}
-        {page.name === 'account' && <AccountPage />}
+        {page.name === 'account' && (
+          <Suspense fallback={<AccountFallback />}>
+            <AccountPage navigate={navigate} analysis={analysis} />
+          </Suspense>
+        )}
         {page.name === 'settings' && <SettingsPage />}
       </AppShell>
       <Toaster
