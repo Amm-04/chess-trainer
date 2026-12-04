@@ -68,7 +68,7 @@ describe('parseChessComProfile', () => {
   it('maps stats, best, puzzle and skips empty rapid', () => {
     expect(p.ratings.map(r => r.cls)).toEqual(['bullet', 'blitz', 'daily', 'puzzle']);
     expect(p.ratings[0]).toMatchObject({ rating: 1200, best: 1300, games: 16 });
-    expect(p.ratings[3]).toMatchObject({ cls: 'puzzle', rating: 2000, games: 0 });
+    expect(p.ratings[3]).toMatchObject({ cls: 'puzzle', rating: 2000 });
   });
   it('sums records, takes country code and avatar', () => {
     expect(p.record).toEqual({ win: 33, loss: 22, draw: 4 });
@@ -93,6 +93,11 @@ describe('fetchers', () => {
     const p = await fetchChessComProfile('Bob', f);
     expect(urls).toEqual(['https://api.chess.com/pub/player/bob', 'https://api.chess.com/pub/player/bob/stats']);
     expect(p.username).toBe('bob');
+  });
+  it('rejects unrecognised 200 responses as not-found', async () => {
+    const f = (async () => json({})) as unknown as typeof fetch;
+    await expect(fetchChessComProfile('x', f)).rejects.toMatchObject({ kind: 'not-found' });
+    await expect(fetchLichessProfile('x', f)).rejects.toMatchObject({ kind: 'not-found' });
   });
   it('maps 404 to not-found', async () => {
     const f = (async () => json({}, 404)) as unknown as typeof fetch;

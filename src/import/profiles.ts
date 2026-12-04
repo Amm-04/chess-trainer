@@ -1,9 +1,9 @@
-import { readJson, request } from './fetchers';
+import { FetchError, readJson, request } from './fetchers';
 
 export type RatedClass = 'bullet' | 'blitz' | 'rapid' | 'classical' | 'daily' | 'puzzle';
 export interface SiteProfile {
   site: 'lichess' | 'chess.com'; username: string; url: string; avatarUrl?: string; country?: string;
-  ratings: { cls: RatedClass; rating: number; best?: number; games: number; provisional?: boolean }[];
+  ratings: { cls: RatedClass; rating: number; best?: number; /** absent when the site gives no game count (Chess.com puzzles) */ games?: number; provisional?: boolean }[];
   record?: { win: number; loss: number; draw: number }; fetchedAt: number;
 }
 export interface RatingPoint { date: string; rating: number }
@@ -83,7 +83,7 @@ export function parseChessComProfile(player: unknown, stats: unknown, now: numbe
     ratings.push({ cls, rating, games, ...(best !== undefined ? { best } : {}) });
   }
   const puzzle = num(obj(obj(st.tactics).highest).rating);
-  if (puzzle !== undefined) ratings.push({ cls: 'puzzle', rating: puzzle, games: 0 });
+  if (puzzle !== undefined) ratings.push({ cls: 'puzzle', rating: puzzle });
   const username = str(pl.username) ?? '';
   return {
     site: 'chess.com', username, url: str(pl.url) ?? `https://www.chess.com/member/${username}`,
@@ -92,18 +92,28 @@ export function parseChessComProfile(player: unknown, stats: unknown, now: numbe
   };
 }
 
+function assertRecognised(p: SiteProfile, u: string): void {
+  if (!p.username && !p.ratings.length) {
+    throw new FetchError('not-found', `No ${p.site === 'lichess' ? 'Lichess' : 'Chess.com'} user named "${u}".`);
+  }
+}
+
 export async function fetchLichessProfile(
   u: string, fetchFn: typeof fetch = fetch,
 ): Promise<{ profile: SiteProfile; history: RatingHistory }> {
   const base = `https://lichess.org/api/user/${encodeURIComponent(u)}`;
   const user = await readJson(await request(fetchFn, base, undefined, 'Lichess', u), 'Lichess');
   const hist = await readJson(await request(fetchFn, `${base}/rating-history`, undefined, 'Lichess', u), 'Lichess');
-  return { profile: parseLichessUser(user, Date.now()), history: parseLichessHistory(hist) };
+  const profile = parseLichessUser(user, Date.now());
+  assertRecognised(profile, u);
+  return { profile, history: parseLichessHistory(hist) };
 }
 
 export async function fetchChessComProfile(u: string, fetchFn: typeof fetch = fetch): Promise<SiteProfile> {
   const base = `https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}`;
   const player = await readJson(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
   const stats = await readJson(await request(fetchFn, `${base}/stats`, undefined, 'Chess.com', u), 'Chess.com');
-  return parseChessComProfile(player, stats, Date.now());
+  const profile = parseChessComProfile(player, stats, Date.now());
+  assertRecognised(profile, u);
+  return profile;
 }

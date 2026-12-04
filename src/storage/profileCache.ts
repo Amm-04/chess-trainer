@@ -12,22 +12,30 @@ export function getCachedProfile(site: SiteProfile['site'], u: string): Promise<
   return get<CachedProfile>(key(site, u), store);
 }
 
-export function saveCachedProfile(c: CachedProfile): Promise<void> {
-  return set(key(c.profile.site, c.profile.username), c, store);
+/** Keyed by `u` (the username that was requested) when given, else the profile's own username. */
+export function saveCachedProfile(c: CachedProfile, u: string = c.profile.username): Promise<void> {
+  return set(key(c.profile.site, u), c, store);
 }
 
-/** Fresh cache is returned untouched; otherwise fetch, falling back to the stale cache on failure. */
+/** Fresh cache is returned untouched; otherwise fetch, falling back to the stale cache on failure. Never rejects. */
 export async function loadProfile(
   site: SiteProfile['site'], u: string, fetcher: (u: string) => Promise<CachedProfile>, now: number = Date.now(),
 ): Promise<{ data?: CachedProfile; error?: FetchError; stale: boolean }> {
-  const cached = await getCachedProfile(site, u);
-  if (cached && now - cached.profile.fetchedAt < PROFILE_MAX_AGE_MS) return { data: cached, stale: false };
+  let cached: CachedProfile | undefined;
+  try { cached = await getCachedProfile(site, u); } catch (e) { console.error('Profile cache read failed', e); }
+  const age = cached ? now - cached.profile.fetchedAt : Infinity;
+  if (cached && age >= 0 && age < PROFILE_MAX_AGE_MS) return { data: cached, stale: false };
   try {
     const data = await fetcher(u);
-    await saveCachedProfile(data);
+    try { await saveCachedProfile(data, u); } catch (e) { console.error('Profile cache write failed', e); }
     return { data, stale: false };
   } catch (e) {
-    const error = e instanceof FetchError ? e : new FetchError('network', "Couldn't load that profile.");
+    let error: FetchError;
+    if (e instanceof FetchError) error = e;
+    else {
+      console.error(e);
+      error = new FetchError('unknown', 'Something went wrong loading this profile.');
+    }
     return { data: cached, error, stale: true };
   }
 }

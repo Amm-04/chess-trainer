@@ -1,4 +1,4 @@
-export type FetchErrorKind = 'not-found' | 'rate-limited' | 'network' | 'empty';
+export type FetchErrorKind = 'not-found' | 'rate-limited' | 'network' | 'empty' | 'unknown';
 
 export class FetchError extends Error {
   kind: FetchErrorKind;
