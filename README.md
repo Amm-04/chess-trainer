@@ -2,7 +2,7 @@
 
 A browser chess trainer that runs entirely on your device.
 
-**Live site:** https://ammar32614.github.io/chess-trainer/
+**Live site:** https://amm-04.github.io/chess-trainer/
 
 ## Features
 
