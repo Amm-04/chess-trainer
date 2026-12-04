@@ -18,7 +18,7 @@ function cleanName(username: string): string {
 }
 
 /** Fetch a response, mapping failures to FetchError. `site` is the display name. */
-async function request(
+export async function request(
   fetchFn: FetchFn, url: string, init: RequestInit | undefined, site: string, username: string,
 ): Promise<Response> {
   let res: Response;
@@ -41,7 +41,7 @@ async function readText(res: Response, site: string): Promise<string> {
   }
 }
 
-async function readJson<T>(res: Response, site: string): Promise<T> {
+export async function readJson<T>(res: Response, site: string): Promise<T> {
   try { return (await res.json()) as T; } catch {
     throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
   }
