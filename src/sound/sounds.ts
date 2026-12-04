@@ -31,6 +31,7 @@ let cache: Partial<Record<SoundName, HTMLAudioElement>> | null = null;
 export function configureSound(o: { volume: number; muted: boolean }): void {
   volume = Math.min(1, Math.max(0, o.volume));
   muted = o.muted;
+  if (!muted && volume > 0) load(); // preload so the first cue isn't late or dropped
 }
 
 function load(): Partial<Record<SoundName, HTMLAudioElement>> {

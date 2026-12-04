@@ -18,7 +18,7 @@ Re-fetch with `node scripts/fetch-pieces.mjs`.
 
 All sound effects are from [Freesound](https://freesound.org) and are dedicated to the public domain under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); attribution is not required but given here.
-Files are Freesound's HQ mp3 previews, used unmodified.
+Files are Freesound's HQ mp3 previews, used unmodified, except checkmate, which is truncated (cut at a frame boundary) to its first ~2 seconds.
 
 | Cue | Title | Author | Licence | Source |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,6 @@ Files are Freesound's HQ mp3 previews, used unmodified.
 | promote | Coin Collect | Qvantor | CC0 | https://freesound.org/people/Qvantor/sounds/878612/ |
 | start | Shop Door Chime | Qvantor | CC0 | https://freesound.org/people/Qvantor/sounds/879804/ |
 | end | Celesta Chime Descending | Qvantor | CC0 | https://freesound.org/people/Qvantor/sounds/879801/ |
-| checkmate | Low Thud | Qvantor | CC0 | https://freesound.org/people/Qvantor/sounds/879272/ |
+| checkmate | Gong (gong_hit_ff_hard.wav), first ~2 s of the preview | sgossner (VSCO 2 Community Edition) | CC0 | https://freesound.org/people/sgossner/sounds/375531/ |
 | illegal | Minimalist Sci-Fi UI Error | plasterbrain | CC0 | https://freesound.org/people/plasterbrain/sounds/423166/ |
 | lowtime | Metronome click | Sadiquecat | CC0 | https://freesound.org/people/Sadiquecat/sounds/793346/ |
