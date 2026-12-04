@@ -32,3 +32,10 @@ Files are Freesound's HQ mp3 previews, used unmodified, except checkmate, which 
 | checkmate | Gong (gong_hit_ff_hard.wav), first ~2 s of the preview | sgossner (VSCO 2 Community Edition) | CC0 | https://freesound.org/people/sgossner/sounds/375531/ |
 | illegal | Minimalist Sci-Fi UI Error | plasterbrain | CC0 | https://freesound.org/people/plasterbrain/sounds/423166/ |
 | lowtime | Metronome click | Sadiquecat | CC0 | https://freesound.org/people/Sadiquecat/sounds/793346/ |
+
+## Opening names
+
+Opening names and ECO codes come from the [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings)
+dataset, dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Source: https://github.com/lichess-org/chess-openings (`a.tsv` to `e.tsv`).
+Rebuild `src/openings/openings.json` with `node scripts/build-openings.mjs`.

@@ -3,6 +3,7 @@ import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { timeClassOf, type TimeClass } from '../../chess/timeControl';
 import { endReason, userColor, type EndReason, type ImportedGame } from '../../import/pgn';
+import { loadOpenings, openingFor, type OpeningIndex } from '../../openings/lookup';
 import { deleteGame, getAnalysis, listGames } from '../../storage/db';
 import { useSettings } from '../../storage/SettingsContext';
 import ImportPanel from '../components/ImportPanel';
@@ -46,11 +47,6 @@ function formatDate(d: string): string {
   return m && MONTHS[Number(m[2]) - 1] ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
 }
 
-/** Task 13 fills this in once openings are detected; until then rows show no opening. */
-function openingName(_g: ImportedGame): string | undefined {
-  return undefined;
-}
-
 const SITE_FILTERS = [['all', 'All sites'], ['chess.com', 'Chess.com'], ['lichess', 'Lichess'], ['other', 'Other']] as const;
 const RESULT_FILTERS = [['all', 'All results'], ['W', 'Wins'], ['L', 'Losses'], ['D', 'Draws']] as const;
 const CLASS_FILTERS: [string, string][] = [
@@ -81,6 +77,22 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
   const [siteFilter, setSiteFilter] = useState('all');
   const [resultFilter, setResultFilter] = useState('all');
   const [classFilter, setClassFilter] = useState('all');
+  const [openings, setOpenings] = useState<OpeningIndex | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadOpenings().then(i => { if (alive) setOpenings(i); }).catch(() => { /* rows just show no opening name */ });
+    return () => { alive = false; };
+  }, []);
+
+  const openingNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    if (openings) for (const g of games) {
+      const o = openingFor(openings, g.sanMoves);
+      if (o) names[g.id] = o.name;
+    }
+    return names;
+  }, [openings, games]);
 
   const latest = useRef(0);
   const refresh = useCallback(async () => {
@@ -193,7 +205,7 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
           const rating = c ? (c === 'w' ? g.blackElo : g.whiteElo) : undefined;
           const tc = timeClassOf(g.timeControl);
           const reason = REASON_LABEL[endReason(g)];
-          const opening = openingName(g);
+          const opening = openingNames[g.id];
           const siteAcc = c ? g.siteAccuracy?.[c === 'w' ? 'white' : 'black'] : undefined;
           const acc = accuracy[g.id] ?? (siteAcc !== undefined ? Math.round(siteAcc) : undefined);
           return (

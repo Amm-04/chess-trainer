@@ -10,6 +10,7 @@ import type { Engine } from '../../engine/engine';
 import { useHoldEngine } from '../../engine/foreground';
 import type { Arrow } from '../../explain/types';
 import { userColor, type ImportedGame } from '../../import/pgn';
+import { loadOpenings, openingFor, type Opening } from '../../openings/lookup';
 import { getBestAnalysis, getGame, saveAnalysis } from '../../storage/db';
 import { useSettings } from '../../storage/SettingsContext';
 import AnalysisBoard from '../components/AnalysisBoard';
@@ -168,6 +169,16 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     return () => { ctrl.abort(); cancelRef.current = null; };
   }, [run, game, gameId, color, engine, settings.depth]);
 
+  const [opening, setOpening] = useState<Opening | null>(null);
+  useEffect(() => {
+    if (!game) return;
+    let alive = true;
+    loadOpenings()
+      .then(index => { if (alive) setOpening(openingFor(index, game.sanMoves)); })
+      .catch(() => { /* header just shows no opening name */ });
+    return () => { alive = false; };
+  }, [game]);
+
   const { fens, ucis } = useMemo(() => replay(game?.sanMoves ?? []), [game]);
   const lastPly = fens.length - 1;
   useStepSound(game?.sanMoves ?? NO_MOVES, ply);
@@ -277,7 +288,9 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     <header className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <h1 className="m-0 truncate text-xl font-bold tracking-tight">{game.white} vs {game.black}</h1>
-        <p className="m-0 text-sm text-muted tabular-nums">{game.result}, {game.date}</p>
+        <p className="m-0 truncate text-sm text-muted tabular-nums">{game.result}, {game.date}
+          {opening && <span data-slot="opening"> · {opening.eco} {opening.name}</span>}
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button variant="ghost" size="icon" className="size-9" aria-label="Flip board" title="Flip board (F)"
