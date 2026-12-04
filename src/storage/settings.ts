@@ -86,7 +86,8 @@ export function loadSettings(): Settings {
         maxGames: int(f.maxGames, 10, 500, d.chesscomFetch.maxGames),
       },
       backgroundAnalysis: bool(p.backgroundAnalysis, d.backgroundAnalysis),
-      onboarded: bool(p.onboarded, d.onboarded),
+      // settings saved before the welcome existed count as onboarded once they have a username
+      onboarded: bool(p.onboarded, cleanNames(u.chesscom).length + cleanNames(u.lichess).length > 0),
     };
   } catch {
     return d;

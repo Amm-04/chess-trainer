@@ -36,6 +36,12 @@ describe('Welcome', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  test('does not show for an existing (v1) user who already has a username', () => {
+    localStorage.setItem('chess-trainer:settings', JSON.stringify({ usernames: { lichess: 'alice' }, depth: 16 }));
+    render(<Welcome refresh={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   test('Skip hides it and persists onboarded', async () => {
     render(<Welcome refresh={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
