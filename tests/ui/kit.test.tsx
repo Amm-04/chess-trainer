@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Button } from '../../src/ui/kit/Button';
@@ -66,7 +67,19 @@ describe('kit', () => {
       </Dialog>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    expect(screen.getByRole('dialog', { name: 'Resign?' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Resign?' });
+    expect(dialog).toHaveClass('-translate-x-1/2', '-translate-y-1/2', 'animate-pop-in');
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  // Tailwind v4 translate/scale utilities set the individual `translate`/`scale` properties,
+  // which compose with `transform`; a keyframe animating `transform` would offset the element.
+  test('kit keyframes never animate `transform`', () => {
+    const css = readFileSync('src/styles.css', 'utf8');
+    const keyframes = css.match(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g) ?? [];
+    expect(keyframes.map(k => k.split('{')[0].trim())).toEqual(
+      ['@keyframes page-in', '@keyframes fade-in', '@keyframes pop-in'],
+    );
+    for (const k of keyframes) expect(k).not.toMatch(/(^|[^-\w])transform\s*:/);
   });
 });
