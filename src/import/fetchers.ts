@@ -63,7 +63,8 @@ interface ChessComGame { pgn?: string; rules?: string; accuracies?: { white?: un
 export interface FetchedGame { pgn: string; siteAccuracy?: { white: number; black: number } }
 
 function siteAccuracyOf(a: ChessComGame['accuracies']): FetchedGame['siteAccuracy'] {
-  return typeof a?.white === 'number' && typeof a.black === 'number' ? { white: a.white, black: a.black } : undefined;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
+  return ok(a?.white) && ok(a?.black) ? { white: a.white, black: a.black } : undefined;
 }
 
 /** Newest-first standard-chess games from the user's most recent `months` archives, at most `maxGames`. */

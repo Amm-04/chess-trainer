@@ -100,6 +100,11 @@ describe('fetchChessComGames', () => {
     expect(games[0].pgn).toContain('n3');
     expect(games[1].siteAccuracy).toBeUndefined();
   });
+  test('drops out-of-range accuracies', async () => {
+    const f = archiveFetch([], { '2026/11': [{ ...g('n1'), accuracies: { white: 140, black: 50 } }] });
+    const [game1] = await fetchChessComGames('x', { months: 1, maxGames: 5 }, f);
+    expect(game1.siteAccuracy).toBeUndefined();
+  });
   test('honours a larger months setting and skips non-chess variants', async () => {
     const requested: string[] = [];
     const f = archiveFetch(requested, {

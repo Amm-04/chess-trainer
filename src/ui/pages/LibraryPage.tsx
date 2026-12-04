@@ -215,9 +215,8 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
                 </span>
                 {tc !== 'unknown' && <Badge className="hidden sm:inline-flex">{CLASS_LABEL[tc]}</Badge>}
                 {acc !== undefined && (
-                  <span className="hidden text-xs text-muted tabular-nums sm:block"
-                    title={accuracy[g.id] === undefined ? 'Accuracy reported by Chess.com' : undefined}>
-                    Accuracy {acc}%
+                  <span className="shrink-0 text-xs text-muted tabular-nums">
+                    {accuracy[g.id] === undefined ? 'Chess.com accuracy' : 'Accuracy'} {acc}%
                   </span>
                 )}
                 <span className="shrink-0 text-xs text-muted tabular-nums">{formatDate(g.date)}</span>

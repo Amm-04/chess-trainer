@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FetchError, fetchChessComGames, fetchLichessPgn } from '../../src/import/fetchers';
-import { listGames, store } from '../../src/storage/db';
+import { listGames, saveAnalysis, saveGames, store } from '../../src/storage/db';
 import LibraryPage from '../../src/ui/pages/LibraryPage';
 
 vi.mock('../../src/storage/db', async orig => {
@@ -222,5 +222,24 @@ describe('LibraryPage', () => {
     expect(saved.siteAccuracy).toEqual({ white: 93.1, black: 71.4 });
     expect(saved.termination).toBe('alice_test won by resignation');
     expect(fetchChessComGames).toHaveBeenCalledWith('alice_test', { months: 3, maxGames: 200 });
+  });
+
+  test('site accuracy is labelled Chess.com; the app analysis keeps the plain label', async () => {
+    setUsernames({ chesscom: ['alice_test'] });
+    const base = { site: 'chess.com' as const, white: 'alice_test', result: '1-0', date: '2024.01.01',
+      sanMoves: ['e4'], pgn: '', importedAt: 1, source: 'fetch' as const };
+    await saveGames([
+      { ...base, id: 'chesscom:1', black: 'site_opp', siteAccuracy: { white: 93.4, black: 70 } },
+      { ...base, id: 'chesscom:2', black: 'own_opp' },
+    ]);
+    await saveAnalysis({ gameId: 'chesscom:2', depth: 16, version: 3, complete: true, moves: [],
+      accuracy: { w: 88, b: 60 }, counts: {} } as unknown as Parameters<typeof saveAnalysis>[0]);
+    render(<LibraryPage navigate={vi.fn()} />);
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    const site = rowsNow().find(r => r.textContent?.includes('site_opp'))!;
+    const own = rowsNow().find(r => r.textContent?.includes('own_opp'))!;
+    expect(site).toHaveTextContent('Chess.com accuracy 93%');
+    expect(own).toHaveTextContent('Accuracy 88%');
+    expect(own).not.toHaveTextContent('Chess.com accuracy');
   });
 });
