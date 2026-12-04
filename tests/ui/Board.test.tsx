@@ -100,4 +100,57 @@ describe('Board', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queen' }));
     expect(onMove).toHaveBeenCalledWith('e7', 'e8', 'q');
   });
+
+  describe('planning marks', () => {
+    type MarkOpts = { onSquareRightClick?: (a: { piece: null; square: string }) => void;
+      allowDrawingArrows: boolean; arrows: { startSquare: string; endSquare: string }[];
+      arrowOptions: { colors: { default: string; shift: string; alt: string }; opacity: number } };
+    const opts = () => captured.opts as MarkOpts;
+    const rightClick = (square: string) => opts().onSquareRightClick?.({ piece: null, square });
+    const circles = (c: HTMLElement) => c.querySelectorAll('[data-mark="circle"]');
+
+    test('right-click toggles a circle on a square', () => {
+      const { container } = render(<Board fen={START} orientation="white" />);
+      act(() => { rightClick('e4'); });
+      const marks = circles(container);
+      expect(marks).toHaveLength(1);
+      expect(marks[0].getAttribute('data-square')).toBe('e4');
+      act(() => { rightClick('e4'); });
+      expect(circles(container)).toHaveLength(0);
+    });
+
+    test('left-click clears circles but keeps analysis arrows, and still selects a piece', () => {
+      const { container } = render(<Board fen={START} orientation="white" onMove={() => true}
+        arrows={[{ from: 'e2', to: 'e4', kind: 'best' }]} />);
+      act(() => { rightClick('d4'); });
+      expect(circles(container)).toHaveLength(1);
+      act(() => { click('e2', 'wP'); });
+      expect(circles(container)).toHaveLength(0);
+      expect(opts().arrows).toHaveLength(1);
+      expect(styles().e4.backgroundImage).toContain('radial-gradient');
+    });
+
+    test('circles clear when the position changes', () => {
+      const { container, rerender } = render(<Board fen={START} orientation="white" />);
+      act(() => { rightClick('e4'); });
+      rerender(<Board fen={PROMO} orientation="white" />);
+      expect(circles(container)).toHaveLength(0);
+    });
+
+    test('user arrows are drawn by the library in the planning colours; shift is green, alt red', () => {
+      render(<Board fen={START} orientation="white" />);
+      expect(opts().allowDrawingArrows).toBe(true);
+      expect(opts().arrowOptions.colors.default).toBe('#f5c542');
+      expect(opts().arrowOptions.colors.shift).toBe('#30a46c');
+      expect(opts().arrowOptions.colors.alt).toBe('#e5484d');
+      expect(opts().arrowOptions.opacity).toBe(0.8);
+    });
+
+    test('userMarks=false disables arrows and circles', () => {
+      const { container } = render(<Board fen={START} orientation="white" userMarks={false} />);
+      expect(opts().allowDrawingArrows).toBe(false);
+      act(() => { rightClick('e4'); });
+      expect(circles(container)).toHaveLength(0);
+    });
+  });
 });

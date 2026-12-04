@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Chessboard, type PieceRenderObject } from 'react-chessboard';
 import { checkedKingSquare, legalTargets } from '../../chess/boardState';
 import type { Arrow } from '../../explain/types';
@@ -25,6 +25,24 @@ const SELECTED_COLOR = 'rgba(80, 140, 255, 0.5)';
 const CHECK_GLOW = 'radial-gradient(circle, rgba(229, 72, 77, 0.95) 0%, rgba(229, 72, 77, 0.6) 35%, rgba(229, 72, 77, 0) 75%)';
 const DOT = 'radial-gradient(circle, rgba(20, 20, 20, 0.28) 22%, transparent 24%)';
 const RING = 'radial-gradient(circle, transparent 60%, rgba(20, 20, 20, 0.28) 62%)';
+const MARK_COLOR = '#f5c542';
+const MARK_SHIFT_COLOR = '#30a46c';
+const MARK_ALT_COLOR = '#e5484d';
+const MARK_OPACITY = 0.8;
+const ARROW_OPTIONS = {
+  colors: { default: MARK_COLOR, shift: MARK_SHIFT_COLOR, ctrl: MARK_COLOR, alt: MARK_ALT_COLOR, meta: MARK_COLOR },
+  color: MARK_COLOR,
+  secondaryColor: MARK_SHIFT_COLOR,
+  tertiaryColor: MARK_COLOR,
+  arrowLengthReducerDenominator: 8,
+  sameTargetArrowLengthReducerDenominator: 4,
+  arrowWidthDenominator: 5,
+  activeArrowWidthMultiplier: 0.9,
+  opacity: MARK_OPACITY,
+  activeOpacity: 0.5,
+  arrowStartOffset: 0,
+};
+const FILES = 'abcdefgh';
 const PIECE_CODES = ['w', 'b'].flatMap(c => ['P', 'N', 'B', 'R', 'Q', 'K'].map(p => c + p));
 
 const PROMOTIONS = [
@@ -42,7 +60,11 @@ export interface BoardProps {
   onMove?: (from: string, to: string, promotion?: string) => boolean;
   draggable?: boolean;
   lastMove?: { from: Square; to: Square };
+  /** Right-drag arrows and right-click circles for planning. Default true. */
+  userMarks?: boolean;
 }
+
+interface Circle { square: string; color: string }
 
 /** True when moving from -> to is a legal pawn promotion in this position. */
 export function isPromotion(fen: string, from: string, to: string): boolean {
@@ -53,13 +75,28 @@ export function isPromotion(fen: string, from: string, to: string): boolean {
   }
 }
 
-export default function Board({ fen, orientation, arrows, highlights, onMove, draggable = true, lastMove }: BoardProps) {
+export default function Board({ fen, orientation, arrows, highlights, onMove, draggable = true, lastMove, userMarks = true }: BoardProps) {
   const [settings] = useSettings();
   const theme = BOARD_THEMES[settings.boardTheme];
   const [selection, setSelection] = useState<{ square: Square; fen: string } | null>(null);
   const [pendingMove, setPending] = useState<{ from: string; to: string; fen: string } | null>(null);
   // A pending promotion belongs to one position; drop it when the position changes.
   const pending = pendingMove?.fen === fen ? pendingMove : null;
+
+  // Circles belong to one position, like a selection. (User arrows are cleared by the library.)
+  const [circleState, setCircleState] = useState<{ fen: string; items: Circle[] }>({ fen, items: [] });
+  const circles = circleState.fen === fen ? circleState.items : [];
+  const markModifiers = useRef({ shift: false, alt: false });
+  const toggleCircle = (square: string) => {
+    const color = markModifiers.current.alt ? MARK_ALT_COLOR : markModifiers.current.shift ? MARK_SHIFT_COLOR : MARK_COLOR;
+    setCircleState(prev => {
+      const items = prev.fen === fen ? prev.items : [];
+      const same = items.find(c => c.square === square);
+      if (same && same.color === color) return { fen, items: items.filter(c => c !== same) };
+      return { fen, items: [...items.filter(c => c.square !== square), { square, color }] };
+    });
+  };
+  const clearCircles = () => setCircleState(prev => (prev.items.length ? { fen, items: [] } : prev));
 
   // A selection belongs to one position, like a pending promotion.
   const selected = selection?.fen === fen ? selection.square : null;
@@ -117,6 +154,7 @@ export default function Board({ fen, orientation, arrows, highlights, onMove, dr
   };
 
   const onSquareClick = ({ piece, square }: { piece: { pieceType: string } | null; square: string }) => {
+    if (userMarks) clearCircles();
     if (!onMove || !draggable || pending) return;
     const sq = square as Square;
     if (selected && targets.some(t => t.square === sq)) {
@@ -138,12 +176,19 @@ export default function Board({ fen, orientation, arrows, highlights, onMove, dr
           allowDragging: draggable && !pending,
           arrows: boardArrows,
           squareStyles,
-          allowDrawingArrows: false,
+          allowDrawingArrows: userMarks,
+          arrowOptions: ARROW_OPTIONS,
           animationDurationInMs: 150,
           darkSquareStyle: { backgroundColor: theme.dark },
           lightSquareStyle: { backgroundColor: theme.light },
           pieces,
           onSquareClick,
+          ...(userMarks && {
+            onSquareMouseDown: (_: unknown, e: React.MouseEvent) => {
+              if (e.button === 2) markModifiers.current = { shift: e.shiftKey, alt: e.altKey };
+            },
+            onSquareRightClick: ({ square }: { square: string }) => toggleCircle(square),
+          }),
           onPieceDrop: ({ sourceSquare, targetSquare }) => {
             setSelection(null);
             if (!targetSquare) return false;
@@ -151,6 +196,24 @@ export default function Board({ fen, orientation, arrows, highlights, onMove, dr
           },
         }}
       />
+      {userMarks && circles.length > 0 && (
+        <div className="board-marks" aria-hidden="true"
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+          {circles.map(c => {
+            const file = FILES.indexOf(c.square[0]);
+            const rank = Number(c.square[1]) - 1;
+            const col = orientation === 'white' ? file : 7 - file;
+            const row = orientation === 'white' ? 7 - rank : rank;
+            return (
+              <div key={c.square} data-mark="circle" data-square={c.square}
+                style={{
+                  position: 'absolute', left: `${col * 12.5}%`, top: `${row * 12.5}%`, width: '12.5%', height: '12.5%',
+                  boxSizing: 'border-box', border: `4px solid ${c.color}`, borderRadius: '50%', opacity: MARK_OPACITY,
+                }} />
+            );
+          })}
+        </div>
+      )}
       {pending && (
         <div className="promotion" role="dialog" aria-label="Choose promotion piece">
           <p>Promote to</p>
