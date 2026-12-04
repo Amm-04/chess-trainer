@@ -7,6 +7,12 @@ import { parseGame } from '../../src/import/pgn';
 import { EngineError, type AnalyseOptions, type Engine } from '../../src/engine/engine';
 import type { EngineLine } from '../../src/analysis/types';
 import { getGame, store } from '../../src/storage/db';
+import { playSound } from '../../src/sound/sounds';
+
+vi.mock('../../src/sound/sounds', async (orig) => ({
+  ...await orig<typeof import('../../src/sound/sounds')>(), playSound: vi.fn(),
+}));
+const sounds = () => vi.mocked(playSound).mock.calls.map(c => c[0]);
 
 const failSave = vi.hoisted(() => ({ on: false }));
 vi.mock('../../src/storage/db', async (orig) => {
@@ -40,7 +46,7 @@ class ScriptedEngine implements Engine {
 }
 
 beforeEach(async () => {
-  failSave.on = false; await clear(store); });
+  failSave.on = false; vi.mocked(playSound).mockClear(); await clear(store); });
 
 describe('usePlayGame', () => {
   test('user move triggers engine reply; undo reverts both', async () => {
@@ -289,6 +295,126 @@ describe('usePlayGame timed', () => {
     expect(result.current.status).toBe('playing');
     expect(result.current.history).toEqual([]);
     expect(result.current.clock).toEqual({ white: 60000, black: 60000, running: null, low: { w: false, b: false } });
+  });
+});
+
+describe('usePlayGame timed: robustness', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  test('an engine failure in a timed game stops the clock and is not saved as a win on time', async () => {
+    fakeClock();
+    const engine = new ScriptedEngine();
+    engine.handler = async () => { throw new EngineError('boom'); };
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, ONE_MINUTE));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await advance(0);
+    expect(result.current.engineError).toBe('boom');
+    expect(result.current.clock!.running).toBeNull();
+    const black = result.current.clock!.black;
+    await advance(120000);
+    expect(result.current.status).toBe('playing');
+    expect(result.current.clock!.black).toBe(black);
+    vi.useRealTimers();
+    await new Promise(r => setTimeout(r, 50));
+    expect(result.current.savedGameId).toBeUndefined();
+    expect(sounds()).not.toContain('end');
+  });
+
+  test('the flag is checked as soon as the tab becomes visible again', async () => {
+    fakeClock();
+    const engine = new ScriptedEngine();
+    engine.handler = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, ONE_MINUTE));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    // a hidden tab's timers are throttled: time passes without the ticker running
+    vi.setSystemTime(Date.now() + 61000);
+    expect(result.current.status).toBe('playing');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(result.current.status).toBe('timeout');
+    expect(result.current.result).toBe('1-0');
+  });
+
+  test('the engine movetime is never 0 (Stockfish would search without limit)', () => {
+    fakeClock();
+    const engine = new ScriptedEngine();
+    engine.handler = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, { initialMs: 2, incrementMs: 0 }));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    expect(engine.calls[0].opts.movetime).toBe(1);
+  });
+});
+
+describe('usePlayGame sounds', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  test("'start' on a new game", () => {
+    const { result } = renderHook(() => usePlayGame(new ScriptedEngine()));
+    act(() => result.current.newGame('w', 10, null));
+    expect(sounds()).toEqual(['start']);
+  });
+
+  test("a mating move plays 'checkmate' and not 'end'", async () => {
+    const engine = new ScriptedEngine(['e7e5', 'd8h4']);
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, null));
+    act(() => { result.current.userMove('f2', 'f3'); });
+    await waitFor(() => expect(result.current.history).toHaveLength(2));
+    act(() => { result.current.userMove('g2', 'g4'); });
+    await waitFor(() => expect(result.current.status).toBe('checkmate'));
+    expect(sounds()).toContain('checkmate');
+    expect(sounds()).not.toContain('end');
+  });
+
+  test("'end' on resign", async () => {
+    const engine = new ScriptedEngine(['e7e5']);
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, null));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.history).toHaveLength(2));
+    act(() => result.current.resign());
+    expect(sounds().filter(s => s === 'end')).toHaveLength(1);
+    expect(sounds().at(-1)).toBe('end');
+  });
+
+  test("'end' on timeout", async () => {
+    fakeClock();
+    const engine = new ScriptedEngine();
+    engine.handler = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, ONE_MINUTE));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await advance(60100);
+    expect(result.current.status).toBe('timeout');
+    expect(sounds().filter(s => s === 'end')).toHaveLength(1);
+  });
+
+  test("'lowtime' plays once per side", async () => {
+    fakeClock();
+    const engine = new ScriptedEngine();
+    let n = 0;
+    engine.handler = () => (n++ === 0 ? Promise.resolve([line('e7e5')]) : new Promise(() => {}));
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, { initialMs: 20000, incrementMs: 0 }));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await advance(1000);
+    expect(result.current.history).toEqual(['e4', 'e5']);
+    const lowtime = () => sounds().filter(s => s === 'lowtime').length;
+    expect(lowtime()).toBe(0);
+    await advance(11000); // White under 10 s
+    expect(result.current.clock!.low.w).toBe(true);
+    expect(lowtime()).toBe(1);
+    await advance(3000);
+    expect(lowtime()).toBe(1);
+    act(() => { result.current.userMove('g1', 'f3'); });
+    await advance(11000); // Black under 10 s, its search hanging
+    expect(result.current.clock!.low.b).toBe(true);
+    expect(lowtime()).toBe(2);
+    await advance(3000);
+    expect(lowtime()).toBe(2);
+    expect(result.current.status).toBe('playing');
   });
 });
 

@@ -218,7 +218,8 @@ export function usePlayGame(engine: Engine) {
       level: lvl,
     });
     // timed: Stockfish stops at the level's depth or the movetime, whichever comes first
-    const limit = budget ? { movetime: Math.round(budget.movetimeMs) } : {};
+    // at least 1 ms: Stockfish reads movetime 0 as "no limit"
+    const limit = budget ? { movetime: Math.max(1, Math.round(budget.movetimeMs)) } : {};
     setThinking(true);
     try {
       let uci: string | null;
@@ -243,6 +244,9 @@ export function usePlayGame(engine: Engine) {
       finishIfOver();
     } catch (e) {
       if (gen.current !== myGen || isAbort(e)) return;
+      // the game can't go on without the engine: freeze the clocks rather than let it lose on time
+      if (clock.current) clock.current = stopClock(clock.current, Date.now());
+      stopTicker();
       setThinking(false);
       setEngineError(e instanceof EngineError ? e.message : 'The chess engine failed.');
     }
@@ -320,6 +324,15 @@ export function usePlayGame(engine: Engine) {
   };
 
   useEffect(() => () => { gen.current++; abort.current?.abort(); stopTicker(); }, []);
+
+  // Background tabs throttle the ticker, so check the flag the moment the tab is shown again.
+  const latestTick = useRef(tick);
+  latestTick.current = tick;
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') latestTick.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   const status = statusOf();
   const now = Date.now();

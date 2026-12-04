@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clear } from 'idb-keyval';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EngineLine } from '../../src/analysis/types';
 import type { Engine } from '../../src/engine/engine';
 import { store } from '../../src/storage/db';
@@ -29,27 +29,128 @@ class ScriptedEngine implements Engine {
   dispose() {}
 }
 
-beforeEach(async () => { await clear(store); });
+beforeEach(async () => { localStorage.clear(); await clear(store); });
+afterEach(cleanup);
+
+/** Level 10 never plays a random move, so the scripted replies are deterministic. */
+function setLevel10() {
+  fireEvent.keyDown(screen.getByRole('slider', { name: 'Level' }), { key: 'End' });
+  expect(screen.getByRole('slider', { name: 'Level' })).toHaveAttribute('aria-valuenow', '10');
+}
 
 describe('PlayPage', () => {
   test('shows board and level control, and offers review after checkmate', async () => {
     const navigate = vi.fn();
     render(<PlayPage engine={new ScriptedEngine(['e7e5', 'd8h4'])} navigate={navigate} />);
 
-    // Level 10 never plays a random move, so the scripted replies are deterministic.
-    fireEvent.change(screen.getByRole('slider', { name: 'Level' }), { target: { value: '10' } });
+    setLevel10();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
     expect(screen.getByTestId('board')).toBeInTheDocument();
-    expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
+    expect(screen.getByText('Stockfish · Level 10')).toBeInTheDocument();
     expect(screen.queryByText('Review this game')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('play f3'));
     await waitFor(() => expect(screen.getByRole('list', { name: 'Move list' })).toHaveTextContent('e5'));
     fireEvent.click(screen.getByText('play g4'));
 
-    const review = await screen.findByRole('button', { name: 'Review this game' });
-    expect(screen.getByText('Checkmate. You lost.')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    const review = await within(dialog).findByRole('button', { name: 'Review this game' });
+    expect(within(dialog).getByRole('heading', { name: 'You lost' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('by checkmate');
     fireEvent.click(review);
     expect(navigate).toHaveBeenCalledWith({ name: 'review', gameId: expect.stringMatching(/^play:/) });
+  });
+
+  test('choosing 3+2 then New game shows two clocks reading 3:00', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '3+2' }));
+    expect(screen.getByRole('button', { name: '3+2' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    const clocks = screen.getAllByRole('timer');
+    expect(clocks).toHaveLength(2);
+    for (const c of clocks) expect(c).toHaveTextContent('3:00');
+  });
+
+  test('a custom time control uses the minutes and increment entered', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Increment (seconds)'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    for (const c of screen.getAllByRole('timer')) expect(c).toHaveTextContent('7:00');
+  });
+
+  test('Undo is absent in a timed game and present in an Unlimited one', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '5+0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resign' })).toBeInTheDocument();
+
+    // a finished (resigned) game brings the setup back
+    fireEvent.click(screen.getByRole('button', { name: 'Resign' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resign' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'New game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('timer')).toHaveLength(0);
+  });
+
+  test('resigning (after confirming) shows the game-over dialog with Review this game', async () => {
+    render(<PlayPage engine={new ScriptedEngine(['e7e5'])} navigate={vi.fn()} />);
+    setLevel10();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    fireEvent.click(screen.getByText('play f3'));
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Move list' })).toHaveTextContent('e5'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resign' }));
+    const confirm = screen.getByRole('dialog');
+    expect(confirm).toHaveTextContent('Resign this game?');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Resign' }));
+
+    const over = await screen.findByRole('dialog');
+    expect(within(over).getByRole('heading', { name: 'You lost' })).toBeInTheDocument();
+    expect(over).toHaveTextContent('by resignation');
+    expect(await within(over).findByRole('button', { name: 'Review this game' })).toBeInTheDocument();
+  });
+
+  test('cancelling the resign dialog keeps playing', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resign' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep playing' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resign' })).toBeInTheDocument();
+  });
+
+  test('F flips the board; the mute toggle flips the muted setting', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    const top = () => screen.getAllByTestId('player-bar')[0];
+    expect(top()).toHaveTextContent('Stockfish');
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(top()).toHaveTextContent('You');
+    fireEvent.click(screen.getByRole('button', { name: 'Flip board' }));
+    expect(top()).toHaveTextContent('Stockfish');
+
+    const mute = screen.getByRole('button', { name: 'Mute sounds' });
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(mute);
+    expect(screen.getByRole('button', { name: 'Mute sounds' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('icon buttons explain themselves in a tooltip on keyboard focus', async () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    act(() => screen.getByRole('button', { name: 'Flip board' }).focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Flip board (F)');
+  });
+
+  test('the level slider shows a strength hint', () => {
+    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    setLevel10();
+    expect(screen.getByText('Full-strength Stockfish.')).toBeInTheDocument();
   });
 });

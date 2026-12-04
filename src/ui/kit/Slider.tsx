@@ -2,7 +2,13 @@ import type { ComponentProps } from 'react';
 import { Slider as SliderPrimitive } from 'radix-ui';
 import { cn } from './cn';
 
-export function Slider({ className, value, defaultValue, min = 0, ...props }: ComponentProps<typeof SliderPrimitive.Root>) {
+/**
+ * `aria-label` / `aria-valuetext` name the thumb, which is the element with role="slider"
+ * (Radix would otherwise put them on the non-interactive root).
+ */
+export function Slider({
+  className, value, defaultValue, min = 0, 'aria-label': ariaLabel, 'aria-valuetext': ariaValueText, ...props
+}: ComponentProps<typeof SliderPrimitive.Root>) {
   const thumbs = (value ?? defaultValue ?? [min]).length;
   return (
     <SliderPrimitive.Root
@@ -23,6 +29,8 @@ export function Slider({ className, value, defaultValue, min = 0, ...props }: Co
       {Array.from({ length: thumbs }, (_, i) => (
         <SliderPrimitive.Thumb
           key={i}
+          aria-label={ariaLabel}
+          aria-valuetext={ariaValueText}
           data-slot="slider-thumb"
           className={cn(
             'block size-4 cursor-grab rounded-full border-2 border-accent bg-fg transition-transform',
