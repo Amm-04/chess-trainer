@@ -1,15 +1,57 @@
-import { Chess } from 'chess.js';
+import { Chess, type Move, type Square } from 'chess.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Color } from '../analysis/types';
+import { canMate } from '../chess/material';
+import { tcToTag, type TimeControl } from '../chess/timeControl';
 import { EngineError, type Engine } from '../engine/engine';
 import { LEVELS, pickEngineMove, type LevelNumber } from '../engine/levels';
 import { parseGame } from '../import/pgn';
+import { playSound, soundForMove } from '../sound/sounds';
 import { saveGames } from '../storage/db';
+import { aiThinkBudget } from './aiTime';
+import {
+  createClock, flaggedSide, isLowTime, pressClock, startClock, stopClock, timeLeft, type ClockState,
+} from './clock';
 
-export type PlayStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned';
+export type PlayStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned' | 'timeout';
+
+export interface PlayClock {
+  white: number;
+  black: number;
+  running: Color | null;
+  low: Record<Color, boolean>;
+}
 
 const SAVE_ERROR = "Couldn't save this game to your library.";
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+const other = (c: Color): Color => (c === 'w' ? 'b' : 'w');
+/** Re-render and flag-check cadence while a clock runs; the time itself comes from timestamps. */
+const TICK_MS = 100;
+
+/** Result when `flagged` runs out of time: a loss, or a draw if the opponent has no mating material. */
+export function timeoutResult(fen: string, flagged: Color): string {
+  const winner = other(flagged);
+  if (!canMate(fen, winner)) return '1/2-1/2';
+  return winner === 'w' ? '1-0' : '0-1';
+}
+
+/** PGN clock comment, whole seconds rounded down: `[%clk h:mm:ss]`. */
+function clkComment(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `[%clk ${Math.floor(s / 3600)}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}]`;
+}
+
+/** Resolves after `ms` (at once if <= 0); rejects with AbortError when `signal` aborts first. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(id); reject(new DOMException('Aborted', 'AbortError')); };
+    const id = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function today(): string {
   const d = new Date();
@@ -32,11 +74,20 @@ export function usePlayGame(engine: Engine) {
   const abort = useRef<AbortController | null>(null);
   const gen = useRef(0);
   // Current settings, readable from async callbacks without stale closures.
-  const cfg = useRef({ color: 'w' as Color, level: 1 as LevelNumber });
+  const cfg = useRef({ color: 'w' as Color, level: 1 as LevelNumber, tc: null as TimeControl | null });
+  const [timeControl, setTimeControl] = useState<TimeControl | null>(null);
+  const clock = useRef<ClockState | null>(null);
+  const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
+  const flagged = useRef<Color | null>(null);
+  const lowWarned = useRef<Record<Color, boolean>>({ w: false, b: false });
+  /** Mover's remaining time after each ply (timed games only), for the PGN's %clk comments. */
+  const clks = useRef<number[]>([]);
+  const lastMove = useRef<{ from: Square; to: Square } | undefined>(undefined);
 
   const statusOf = (resignedNow = resigned): PlayStatus => {
     const c = chess.current!;
     if (resignedNow) return 'resigned';
+    if (flagged.current) return 'timeout';
     if (c.isCheckmate()) return 'checkmate';
     if (c.isStalemate()) return 'stalemate';
     if (c.isDraw()) return 'draw';
@@ -47,13 +98,15 @@ export function usePlayGame(engine: Engine) {
     if (status === 'playing') return undefined;
     if (status === 'draw' || status === 'stalemate') return '1/2-1/2';
     if (status === 'resigned') return cfg.current.color === 'w' ? '0-1' : '1-0';
+    if (status === 'timeout') return timeoutResult(chess.current!.fen(), flagged.current!);
     return chess.current!.turn() === 'w' ? '0-1' : '1-0';
   };
 
   const buildPgn = (result?: string): string => {
     const replay = new Chess();
-    for (const san of chess.current!.history()) replay.move(san);
-    const { color, level: lvl } = cfg.current;
+    const sans = chess.current!.history();
+    for (const san of sans) replay.move(san);
+    const { color, level: lvl, tc } = cfg.current;
     const me = 'You', bot = `Stockfish level ${lvl}`;
     replay.setHeader('Event', 'Casual game');
     replay.setHeader('Site', 'Chess Trainer');
@@ -61,7 +114,15 @@ export function usePlayGame(engine: Engine) {
     replay.setHeader('White', color === 'w' ? me : bot);
     replay.setHeader('Black', color === 'w' ? bot : me);
     replay.setHeader('Result', result ?? '*');
-    return replay.pgn();
+    replay.setHeader('TimeControl', tcToTag(tc));
+    const pgn = replay.pgn();
+    if (!tc) return pgn;
+    // chess.js keys comments by position, so repeated positions would share one; write the
+    // movetext here instead, with a %clk comment after every move
+    const tokens = sans.map((san, i) =>
+      `${Math.floor(i / 2) + 1}${i % 2 === 0 ? '.' : '...'} ${san} {${clkComment(clks.current[i] ?? 0)}}`);
+    const head = pgn.slice(0, pgn.lastIndexOf('\n\n'));
+    return `${head}\n\n${[...tokens, result ?? '*'].join(' ')}`;
   };
 
   const saveFinished = async (result: string, myGen: number) => {
@@ -79,34 +140,104 @@ export function usePlayGame(engine: Engine) {
     }
   };
 
+  const stopTicker = () => {
+    if (ticker.current !== null) clearInterval(ticker.current);
+    ticker.current = null;
+  };
+
   const finishIfOver = (resignedNow = false): boolean => {
     const status = statusOf(resignedNow);
     if (status === 'playing') return false;
+    if (clock.current) clock.current = stopClock(clock.current, Date.now());
+    stopTicker();
+    if (status !== 'checkmate') playSound('end'); // the mating move already played the checkmate cue
     void saveFinished(resultOf(status)!, gen.current);
     return true;
+  };
+
+  const onFlag = (side: Color) => {
+    flagged.current = side;
+    cancelSearch();
+    finishIfOver();
+    refresh();
+  };
+
+  const tick = () => {
+    const c = clock.current;
+    if (!c || c.running === null) return;
+    const now = Date.now();
+    const side = flaggedSide(c, now);
+    if (side) { onFlag(side); return; }
+    if (!lowWarned.current[c.running] && isLowTime(c, c.running, now)) {
+      lowWarned.current[c.running] = true;
+      playSound('lowtime');
+    }
+    refresh();
+  };
+
+  /** The side to move has run out of time (checked before a move is played); handles it if so. */
+  const flagIfOut = (): boolean => {
+    const side = clock.current && flaggedSide(clock.current, Date.now());
+    if (!side) return false;
+    onFlag(side);
+    return true;
+  };
+
+  /** Bookkeeping after any move: clock, %clk, last-move highlight, sound. */
+  const afterMove = (move: Move) => {
+    const c = clock.current;
+    if (c) {
+      const now = Date.now();
+      if (c.running === null) {
+        // White's first move is untimed; Black's clock starts once it is made
+        clock.current = startClock(c, other(move.color), now);
+        stopTicker();
+        ticker.current = setInterval(tick, TICK_MS);
+      } else {
+        clock.current = pressClock(c, now);
+      }
+      clks.current.push(timeLeft(clock.current, move.color, now));
+    }
+    lastMove.current = { from: move.from, to: move.to };
+    playSound(soundForMove(move));
   };
 
   const runEngine = async () => {
     const myGen = gen.current;
     const ctrl = new AbortController();
     abort.current = ctrl;
-    const settings = LEVELS[cfg.current.level];
+    const { level: lvl, color } = cfg.current;
+    const settings = LEVELS[lvl];
     const fen = chess.current!.fen();
+    const startedAt = Date.now();
+    const c = clock.current;
+    const budget = c && aiThinkBudget({
+      remainingMs: timeLeft(c, other(color), startedAt),
+      incrementMs: c.tc.incrementMs,
+      legalMoves: chess.current!.moves().length,
+      level: lvl,
+    });
+    // timed: Stockfish stops at the level's depth or the movetime, whichever comes first
+    const limit = budget ? { movetime: Math.round(budget.movetimeMs) } : {};
     setThinking(true);
     try {
       let uci: string | null;
       if (settings.multiPV <= 1) {
         // Skill Level only affects Stockfish's bestmove, so single-line levels ask for it directly
-        uci = await engine.bestMove(fen, { depth: settings.depth, skill: settings.skill }, ctrl.signal);
+        uci = await engine.bestMove(fen, { depth: settings.depth, skill: settings.skill, ...limit }, ctrl.signal);
       } else {
         // multi-line levels: a full-strength search, then the random-move chance or a weighted
         // pick among the top lines
-        const lines = await engine.analyse(fen, { depth: settings.depth, multiPV: settings.multiPV }, undefined, ctrl.signal);
+        const lines = await engine.analyse(fen, { depth: settings.depth, multiPV: settings.multiPV, ...limit },
+          undefined, ctrl.signal);
         uci = pickEngineMove(fen, lines, settings);
       }
       if (gen.current !== myGen) return;
       if (!uci) throw new EngineError('The chess engine returned no move.');
-      chess.current!.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      // a quick answer still takes a believable amount of time on the clock
+      if (budget) await sleep(budget.minThinkMs - (Date.now() - startedAt), ctrl.signal);
+      if (gen.current !== myGen || flagIfOut()) return;
+      afterMove(chess.current!.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }));
       setThinking(false);
       refresh();
       finishIfOver();
@@ -124,11 +255,18 @@ export function usePlayGame(engine: Engine) {
     setThinking(false);
   };
 
-  const newGame = useCallback((color: Color | 'random', lvl: LevelNumber) => {
+  const newGame = useCallback((color: Color | 'random', lvl: LevelNumber, tc: TimeControl | null) => {
     cancelSearch();
+    stopTicker();
     const c: Color = color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : color;
     chess.current = new Chess();
-    cfg.current = { color: c, level: lvl };
+    cfg.current = { color: c, level: lvl, tc };
+    clock.current = tc ? createClock(tc) : null;
+    flagged.current = null;
+    lowWarned.current = { w: false, b: false };
+    clks.current = [];
+    lastMove.current = undefined;
+    setTimeControl(tc);
     setUserColor(c);
     setLevel(lvl);
     setResigned(false);
@@ -136,6 +274,7 @@ export function usePlayGame(engine: Engine) {
     setSavedGameId(undefined);
     setSaveError(undefined);
     engine.newGame();
+    playSound('start');
     refresh();
     if (c === 'b') void runEngine();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,11 +282,14 @@ export function usePlayGame(engine: Engine) {
 
   const userMove = (from: string, to: string, promotion?: string): boolean => {
     if (thinking || resigned || statusOf() !== 'playing' || chess.current!.turn() !== cfg.current.color) return false;
+    if (flagIfOut()) return false;
+    let move: Move;
     try {
-      chess.current!.move({ from, to, promotion: promotion ?? 'q' });
+      move = chess.current!.move({ from, to, promotion: promotion ?? 'q' });
     } catch {
       return false;
     }
+    afterMove(move);
     setEngineError(undefined);
     refresh();
     if (!finishIfOver()) void runEngine();
@@ -155,7 +297,7 @@ export function usePlayGame(engine: Engine) {
   };
 
   const undo = () => {
-    if (resigned || statusOf() !== 'playing') return;
+    if (cfg.current.tc || resigned || statusOf() !== 'playing') return; // no takebacks against the clock
     const c = chess.current!;
     const floor = cfg.current.color === 'b' ? 1 : 0; // keep the engine's opening move
     if (c.history().length <= floor) return;
@@ -164,6 +306,8 @@ export function usePlayGame(engine: Engine) {
       c.undo();
       if (c.turn() === cfg.current.color) break;
     }
+    const last = c.history({ verbose: true }).at(-1);
+    lastMove.current = last && { from: last.from, to: last.to };
     setEngineError(undefined);
     refresh();
   };
@@ -175,13 +319,22 @@ export function usePlayGame(engine: Engine) {
     finishIfOver(true);
   };
 
-  useEffect(() => () => { gen.current++; abort.current?.abort(); }, []);
+  useEffect(() => () => { gen.current++; abort.current?.abort(); stopTicker(); }, []);
 
   const status = statusOf();
+  const now = Date.now();
+  const ck = clock.current;
+  const clockView: PlayClock | null = ck && {
+    white: timeLeft(ck, 'w', now),
+    black: timeLeft(ck, 'b', now),
+    running: ck.running,
+    low: { w: isLowTime(ck, 'w', now), b: isLowTime(ck, 'b', now) },
+  };
   return {
     fen: chess.current!.fen(),
     history: chess.current!.history(),
     userColor, level, status, result: resultOf(status), thinking, engineError, savedGameId, saveError,
+    clock: clockView, timeControl, lastMove: lastMove.current,
     newGame, userMove, undo, resign,
     pgn: () => buildPgn(resultOf(status)),
   };

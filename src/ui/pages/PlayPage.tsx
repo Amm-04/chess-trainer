@@ -1,24 +1,13 @@
-import { Chess, type Square } from 'chess.js';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
+import { PRESETS } from '../../chess/timeControl';
 import type { Engine } from '../../engine/engine';
+import { useHoldEngine } from '../../engine/foreground';
 import type { LevelNumber } from '../../engine/levels';
+import { formatClock } from '../../play/clock';
 import { usePlayGame } from '../../play/usePlayGame';
 import Board from '../components/Board';
-
-/** From/to of the last move in a SAN history (replayed; Task 7 will expose this from the hook). */
-function lastMoveOf(sans: string[]): { from: Square; to: Square } | undefined {
-  if (sans.length === 0) return undefined;
-  try {
-    const c = new Chess();
-    let last;
-    for (const san of sans) last = c.move(san);
-    return last && { from: last.from, to: last.to };
-  } catch {
-    return undefined;
-  }
-}
 
 type ColorChoice = Color | 'random';
 
@@ -31,6 +20,11 @@ function bannerText(status: string, result: string | undefined, userColor: Color
     case 'stalemate': return 'Draw by stalemate';
     case 'draw': return 'Draw';
     case 'resigned': return 'You resigned';
+    case 'timeout': {
+      if (result === '1/2-1/2') return 'Draw: time ran out, but no mating material remained';
+      const won = (result === '1-0') === (userColor === 'w');
+      return won ? 'Stockfish ran out of time. You won!' : 'You ran out of time.';
+    }
     default: return 'Game over';
   }
 }
@@ -38,11 +32,11 @@ function bannerText(status: string, result: string | undefined, userColor: Color
 interface Props { engine: Engine; navigate: (page: Page) => void }
 
 export default function PlayPage({ engine, navigate }: Props) {
+  useHoldEngine();
   const game = usePlayGame(engine);
-  // game.history is a fresh array each render; the FEN changes exactly when the position does.
-  const lastMove = useMemo(() => lastMoveOf(game.history), [game.fen]);
   const [color, setColor] = useState<ColorChoice>('w');
   const [level, setLevel] = useState<LevelNumber>(1);
+  const [tcId, setTcId] = useState('unlimited');
   const [flipped, setFlipped] = useState(false);
   const [started, setStarted] = useState(false);
   const [copyMsg, setCopyMsg] = useState('');
@@ -54,7 +48,7 @@ export default function PlayPage({ engine, navigate }: Props) {
     setFlipped(false);
     setStarted(true);
     setCopyMsg('');
-    game.newGame(color, level);
+    game.newGame(color, level, PRESETS.find(p => p.id === tcId)?.tc ?? null);
   };
 
   const copyPgn = async () => {
@@ -82,7 +76,7 @@ export default function PlayPage({ engine, navigate }: Props) {
           orientation={orientation}
           onMove={(f, t, p) => game.userMove(f, t, p)}
           draggable={started && !over && !game.thinking}
-          lastMove={lastMove}
+          lastMove={game.lastMove}
         />
       </section>
 
@@ -120,16 +114,31 @@ export default function PlayPage({ engine, navigate }: Props) {
               aria-label="Level"
               onChange={e => setLevel(Number(e.target.value) as LevelNumber)} />
           </label>
+          <label>
+            Time control
+            <select value={tcId} onChange={e => setTcId(e.target.value)}>
+              <option value="unlimited">Unlimited</option>
+              {PRESETS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
           <button type="button" className="primary" onClick={start}>New game</button>
         </fieldset>
 
         <div className="controls row">
-          <button type="button" onClick={game.undo} disabled={!started || over}>Undo</button>
+          <button type="button" onClick={game.undo} disabled={!started || over || game.clock !== null}>Undo</button>
           <button type="button" onClick={() => setFlipped(f => !f)}>Flip</button>
           <button type="button" onClick={game.resign} disabled={!started || over}>Resign</button>
           <button type="button" onClick={copyPgn} disabled={!started || game.history.length === 0}>Copy PGN</button>
         </div>
         {copyMsg && <p className="muted" role="status">{copyMsg}</p>}
+
+        {game.clock && (
+          <p className="clocks" aria-label="Clocks">
+            <span className={game.clock.low.w ? 'low' : undefined}>White {formatClock(game.clock.white)}</span>
+            {' · '}
+            <span className={game.clock.low.b ? 'low' : undefined}>Black {formatClock(game.clock.black)}</span>
+          </p>
+        )}
 
         <p className="thinking" aria-live="polite">
           {game.thinking ? 'Stockfish is thinking…' : started && !over ? 'Your move' : ''}
