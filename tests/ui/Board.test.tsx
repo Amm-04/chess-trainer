@@ -7,6 +7,11 @@ const captured = vi.hoisted(() => ({ opts: null as unknown }));
 vi.mock('react-chessboard', () => ({
   Chessboard: ({ options }: { options: unknown }) => { captured.opts = options; return <div data-testid="cb" />; },
 }));
+type ClickOpts = { onSquareClick: (a: { piece: { pieceType: string } | null; square: string }) => void;
+  squareStyles: Record<string, { backgroundImage?: string; backgroundColor?: string }> };
+const click = (square: string, pieceType: string | null) =>
+  (captured.opts as ClickOpts).onSquareClick({ piece: pieceType ? { pieceType } : null, square });
+const styles = () => (captured.opts as ClickOpts).squareStyles;
 const drop = (from: string, to: string) =>
   (captured.opts as Opts).onPieceDrop({ sourceSquare: from, targetSquare: to });
 
@@ -41,5 +46,33 @@ describe('Board', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     act(() => { drop('e2', 'e4'); });
     expect(onMove).toHaveBeenCalledWith('e2', 'e4');
+  });
+
+  test('clicking a piece then a target square moves, showing hints in between', () => {
+    const onMove = vi.fn(() => true);
+    render(<Board fen={START} orientation="white" onMove={onMove} />);
+    act(() => { click('e2', 'wP'); });
+    expect(styles().e4.backgroundImage).toContain('radial-gradient');
+    expect(styles().e2.backgroundColor).toBeTruthy();
+    act(() => { click('e4', null); });
+    expect(onMove).toHaveBeenCalledWith('e2', 'e4');
+  });
+
+  test('clicking elsewhere deselects and the opponent piece is not selectable', () => {
+    const onMove = vi.fn(() => true);
+    render(<Board fen={START} orientation="white" onMove={onMove} />);
+    act(() => { click('e2', 'wP'); });
+    act(() => { click('a5', null); });
+    expect(styles().e4).toBeUndefined();
+    act(() => { click('e7', 'bP'); });
+    expect(styles().e5).toBeUndefined();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  test('check glow is applied to the checked king and wins over highlights', () => {
+    render(<Board fen="4k3/8/8/8/8/8/4q3/4K3 w - - 0 1" orientation="white" highlights={{ e1: 'played' }}
+      lastMove={{ from: 'e2', to: 'e1' }} />);
+    expect(styles().e1.backgroundImage).toContain('radial-gradient');
+    expect(styles().e2.backgroundColor).toBeTruthy();
   });
 });

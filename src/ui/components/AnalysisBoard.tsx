@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js';
+import { Chess, type Square } from 'chess.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { EngineLine } from '../../analysis/types';
 import { lineToSan, numberedMoves, uciToSquares } from '../../chess/notation';
@@ -29,6 +29,7 @@ function gameOverText(fen: string): string | null {
  */
 export default function AnalysisBoard({ fen: startFen, orientation, engine, onClose }: Props) {
   const [history, setHistory] = useState<string[]>([startFen]);
+  const [lastMoves, setLastMoves] = useState<({ from: Square; to: Square } | undefined)[]>([undefined]);
   const fen = history[history.length - 1];
   const [result, setResult] = useState<{ fen: string; lines: EngineLine[] } | null>(null);
   const [failure, setFailure] = useState<{ fen: string; message: string } | null>(null);
@@ -54,6 +55,7 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
       const c = new Chess(fen);
       c.move({ from, to, promotion });
       setHistory(h => [...h, c.fen()]);
+      setLastMoves(l => [...l, { from: from as Square, to: to as Square }]);
       return true;
     } catch {
       return false;
@@ -66,7 +68,7 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
   return (
     <div className="review-main">
       <section className="board-col" aria-label="Analysis board">
-        <Board fen={fen} orientation={orientation} onMove={play} draggable={!over} />
+        <Board fen={fen} orientation={orientation} onMove={play} draggable={!over} lastMove={lastMoves[lastMoves.length - 1]} />
       </section>
       <section className="panel" aria-label="Engine lines">
         <h2 className="move-head">Analysis board</h2>
@@ -102,9 +104,9 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
         <div className="controls row">
           <button type="button" className="primary" onClick={onClose}>Back to game</button>
           <button type="button" disabled={history.length === 1}
-            onClick={() => setHistory(h => h.slice(0, -1))}>Undo move</button>
+            onClick={() => { setHistory(h => h.slice(0, -1)); setLastMoves(l => l.slice(0, -1)); }}>Undo move</button>
           <button type="button" disabled={history.length === 1}
-            onClick={() => setHistory([startFen])}>Reset</button>
+            onClick={() => { setHistory([startFen]); setLastMoves([undefined]); }}>Reset</button>
         </div>
       </section>
     </div>

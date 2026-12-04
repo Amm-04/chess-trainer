@@ -1,3 +1,4 @@
+import { Chess, type Square } from 'chess.js';
 import { useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
@@ -5,6 +6,19 @@ import type { Engine } from '../../engine/engine';
 import type { LevelNumber } from '../../engine/levels';
 import { usePlayGame } from '../../play/usePlayGame';
 import Board from '../components/Board';
+
+/** From/to of the last move in a SAN history (replayed; Task 7 will expose this from the hook). */
+function lastMoveOf(sans: string[]): { from: Square; to: Square } | undefined {
+  if (sans.length === 0) return undefined;
+  try {
+    const c = new Chess();
+    let last;
+    for (const san of sans) last = c.move(san);
+    return last && { from: last.from, to: last.to };
+  } catch {
+    return undefined;
+  }
+}
 
 type ColorChoice = Color | 'random';
 
@@ -66,6 +80,7 @@ export default function PlayPage({ engine, navigate }: Props) {
           orientation={orientation}
           onMove={(f, t, p) => game.userMove(f, t, p)}
           draggable={started && !over && !game.thinking}
+          lastMove={lastMoveOf(game.history)}
         />
       </section>
 

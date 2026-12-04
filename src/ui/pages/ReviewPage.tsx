@@ -242,7 +242,9 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
   let boardFen = fens[ply];
   let arrows: Arrow[] = [];
   let highlights = squaresOf(ucis[ply - 1]);
+  let lastMove = ucis[ply - 1] ? uciToSquares(ucis[ply - 1]) : undefined;
   if (line) {
+    lastMove = line.ucis[line.idx - 1] ? uciToSquares(line.ucis[line.idx - 1]) : undefined;
     boardFen = line.idx === 0 ? line.start : line.fens[line.idx - 1];
     highlights = squaresOf(line.ucis[line.idx - 1]);
   } else if (m) {
@@ -314,7 +316,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
       ) : (
         <div className="review-main">
           <section className="board-col" aria-label="Chess board">
-            <Board fen={boardFen} orientation={orientation} arrows={arrows} highlights={highlights} draggable={false} />
+            <Board fen={boardFen} orientation={orientation} arrows={arrows} highlights={highlights} lastMove={lastMove} draggable={false} />
             <div className="controls row ply-nav">
               <button type="button" aria-label="First move" onClick={() => goTo(0)} disabled={ply === 0}>⏮</button>
               <button type="button" aria-label="Previous move" onClick={() => goTo(ply - 1)} disabled={ply === 0}>‹</button>
