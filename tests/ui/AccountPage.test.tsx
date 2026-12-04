@@ -5,8 +5,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AnalyzerStatus } from '../../src/analysis/backgroundAnalyzer';
 import type { AnalyzedMove, GameAnalysis } from '../../src/analysis/types';
 import type { ImportedGame } from '../../src/import/pgn';
-import { saveAnalysis, saveGames, store } from '../../src/storage/db';
+import { listGames, saveAnalysis, saveGames, store } from '../../src/storage/db';
 import AccountPage from '../../src/ui/pages/AccountPage';
+
+vi.mock('../../src/storage/db', async orig => {
+  const actual = await orig<typeof import('../../src/storage/db')>();
+  return { ...actual, listGames: vi.fn(actual.listGames) };
+});
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -42,12 +47,12 @@ const STATUS: AnalyzerStatus = { state: 'done', done: 1, total: 3, skipped: 0 };
 const setUsernames = (u: object) =>
   localStorage.setItem('chess-trainer:settings', JSON.stringify({ usernames: u }));
 
-function renderPage(navigate = vi.fn()) {
-  render(<AccountPage navigate={navigate} analysis={STATUS} />);
+function renderPage(navigate = vi.fn(), analysis: AnalyzerStatus = STATUS) {
+  render(<AccountPage navigate={navigate} analysis={analysis} />);
   return navigate;
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 beforeEach(async () => {
   await clear(store);
   localStorage.clear();
@@ -89,7 +94,7 @@ describe('AccountPage', () => {
     const openings = await screen.findByRole('region', { name: 'Openings' });
     expect(within(openings).getAllByText('accuracy 1 of 2').length).toBeGreaterThan(0);
     fireEvent.click(within(openings).getByRole('button', { name: /King's Knight Opening/ }));
-    expect(navigate).toHaveBeenCalledWith({ name: 'library', opening: "King's Knight Opening" });
+    expect(navigate).toHaveBeenCalledWith({ name: 'library', opening: "King's Knight Opening", openingSide: 'w' });
     const mistakes = screen.getByRole('region', { name: 'Mistakes' });
     expect(within(mistakes).getByText(/over 1 analysed game\./)).toBeInTheDocument();
     fireEvent.click(within(mistakes).getByRole('button', { name: 'See example 1: Hangs a piece' }));
@@ -104,6 +109,32 @@ describe('AccountPage', () => {
     expect(await within(ratings).findByText('from your 1 imported game')).toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Chess.com profile' });
     expect(await within(card).findByText(/No Chess.com user named/)).toBeInTheDocument();
+  });
+
+  test('nothing analysed yet: accuracy and mistakes show the analyzer progress', async () => {
+    await clear(store);
+    await saveGames(GAMES);
+    setUsernames({ lichess: ['alice'] });
+    renderPage(vi.fn(), { state: 'running', done: 0, total: 3, skipped: 0 });
+    const accuracy = await screen.findByRole('region', { name: 'Accuracy' });
+    expect(within(accuracy).getByText(/from 0 analysed games/)).toBeInTheDocument();
+    expect(within(accuracy).getByRole('progressbar', { name: 'Background analysis' })).toHaveAttribute('aria-valuenow', '0');
+    expect(within(accuracy).getByText(/0 of 3 stored games/)).toBeInTheDocument();
+    const mistakes = screen.getByRole('region', { name: 'Mistakes' });
+    expect(within(mistakes).getByRole('progressbar', { name: 'Background analysis' })).toBeInTheDocument();
+    expect(within(mistakes).queryByText('See example')).not.toBeInTheDocument();
+  });
+
+  test("a failed read shows an error with Retry, not the 'no games' state", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(listGames).mockRejectedValueOnce(new Error('idb broke'));
+    setUsernames({ lichess: ['alice'] });
+    renderPage();
+    expect(await screen.findByText(/Couldn't read your games/)).toBeInTheDocument();
+    expect(screen.queryByText('No games imported')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'Results' })).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't read your games/)).not.toBeInTheDocument();
   });
 
   test('no usernames: an empty state linking to Settings', async () => {

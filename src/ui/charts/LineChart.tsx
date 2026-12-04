@@ -42,7 +42,42 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
 }
 
 export interface LinePoint { x: number; y: number; id?: string }
-export interface LineSeries { name: string; color: string; points: LinePoint[] }
+export interface LineSeries {
+  name: string; color: string; points: LinePoint[];
+  /** 'dot': one dot per point and no line (e.g. one per game). Default 'line'. */
+  mark?: 'line' | 'dot';
+  /** A line breaks where consecutive points are further apart than this, instead of bridging the gap. */
+  breakGapMs?: number;
+}
+
+/** Mean of each point and the n − 1 before it, from the n-th point on (fewer than n points: none). */
+export function rollingAverage(points: LinePoint[], n: number): LinePoint[] {
+  const out: LinePoint[] = [];
+  for (let i = n - 1; i < points.length; i++) {
+    let sum = 0;
+    for (let j = i - n + 1; j <= i; j++) sum += points[j].y;
+    out.push({ x: points[i].x, y: sum / n });
+  }
+  return out;
+}
+
+/** Runs of points with no gap wider than `gap` between neighbours. */
+function runs(points: LinePoint[], gap = Infinity): LinePoint[][] {
+  const out: LinePoint[][] = [];
+  points.forEach((p, i) => {
+    if (i === 0 || p.x - points[i - 1].x > gap) out.push([p]);
+    else out[out.length - 1].push(p);
+  });
+  return out;
+}
+
+const TIP_W = 176; // w-44
+
+function Key({ s, size }: { s: LineSeries; size: number }) {
+  return s.mark === 'dot'
+    ? <svg width="8" height="8" aria-hidden="true"><circle cx="4" cy="4" r="4" fill={s.color} /></svg>
+    : <svg width={size} height="4" aria-hidden="true"><line x1="0" y1="2" x2={size} y2="2" stroke={s.color} strokeWidth="2" strokeLinecap="round" /></svg>;
+}
 
 interface Props {
   series: LineSeries[];
@@ -68,6 +103,8 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
   const H = height;
   const [active, setActive] = useState<number | null>(null); // index into xs
   const [showTable, setShowTable] = useState(false);
+  /** The press landed on the point that was already showing: the click that follows selects it. */
+  const armed = useRef(false);
 
   const all = series.flatMap(s => s.points);
   const xs = useMemo(() => [...new Set(series.flatMap(s => s.points.map(p => p.x)))].sort((a, b) => a - b), [series]);
@@ -87,7 +124,8 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
   const sy = (y: number) => M.top + (1 - (y - y0) / (y1 - y0)) * ih;
   const xTickCount = Math.max(2, Math.min(5, Math.floor(iw / 110)));
   const xTicks = Array.from({ length: xTickCount }, (_, i) => x0 + ((x1 - x0) * i) / (xTickCount - 1));
-  const showDots = all.length <= MAX_DOTS;
+  // Line series get dots only when sparse and when no dot series is already marking the points.
+  const showDots = all.length <= MAX_DOTS && !series.some(s => s.mark === 'dot');
 
   const activeX = active !== null ? xs[active] : null;
   const atActive = activeX === null ? [] : series.map(s => ({ s, pts: s.points.filter(p => p.x === activeX) })).filter(r => r.pts.length);
@@ -98,9 +136,16 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
     xs.forEach((x, i) => { if (Math.abs(x - target) < Math.abs(xs[best] - target)) best = i; });
     return best;
   };
-  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+  const indexAt = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    setActive(nearest(((e.clientX - r.left) / (r.width || W)) * W));
+    return nearest(((e.clientX - r.left) / (r.width || W)) * W);
+  };
+  const onMove = (e: PointerEvent<SVGSVGElement>) => setActive(indexAt(e));
+  // A mouse has already hovered the point it clicks; a first tap only shows the tooltip, a second tap selects.
+  const onDown = (e: PointerEvent<SVGSVGElement>) => {
+    const i = indexAt(e);
+    armed.current = i === active;
+    setActive(i);
   };
   const select = (i: number | null) => {
     if (i === null || !onSelect) return;
@@ -115,8 +160,10 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
     } else if (e.key === 'Enter') select(active);
   };
 
-  const path = (pts: LinePoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join('');
-  const tipLeft = activeX === null ? 0 : Math.min(Math.max(sx(activeX) + 10, 0), W - 180);
+  const path = (s: LineSeries) => runs(s.points, s.breakGapMs)
+    .map(run => run.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(''))
+    .join('');
+  const tipLeft = activeX === null ? 0 : Math.max(0, Math.min(sx(activeX) + 10, W - TIP_W));
 
   return (
     <div className="flex flex-col gap-2">
@@ -124,7 +171,7 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
         <ul aria-label="Legend" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted">
           {series.map(s => (
             <li key={s.name} className="flex items-center gap-1.5">
-              <svg width="14" height="4" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" stroke={s.color} strokeWidth="2" strokeLinecap="round" /></svg>
+              <Key s={s} size={14} />
               {s.name}
             </li>
           ))}
@@ -135,8 +182,8 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
           viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" tabIndex={0}
           aria-label={`${label}.${selectHint ? ` ${selectHint}` : ''}`}
           className="block cursor-crosshair touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}
-          onKeyDown={onKey} onClick={() => select(active)}
+          onPointerMove={onMove} onPointerDown={onDown} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}
+          onKeyDown={onKey} onClick={() => { if (armed.current) select(active); armed.current = false; }}
         >
           {yTicks.map(v => (
             <g key={v}>
@@ -157,12 +204,12 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
           )}
           {series.map(s => (
             <g key={s.name}>
-              {s.points.length > 1 && (
-                <path d={path(s.points)} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+              {s.mark !== 'dot' && s.points.length > 1 && (
+                <path d={path(s)} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
               )}
               {s.points.map((p, i) => {
                 const on = p.x === activeX;
-                if (!showDots && !on && s.points.length > 1) return null;
+                if (s.mark !== 'dot' && !showDots && !on && s.points.length > 1) return null;
                 return <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r={on ? 5 : 4} fill={s.color} stroke={SURFACE} strokeWidth="2" />;
               })}
             </g>
@@ -174,7 +221,7 @@ export function LineChart({ series, label, formatX, formatY, yDomain, height = 2
             <div className="mb-1 text-muted">{formatX(activeX)}</div>
             {atActive.map(({ s, pts }) => (
               <div key={s.name} className="flex items-center gap-2">
-                <svg width="10" height="4" aria-hidden="true"><line x1="0" y1="2" x2="10" y2="2" stroke={s.color} strokeWidth="2" /></svg>
+                <Key s={s} size={10} />
                 <span className="font-semibold text-fg tabular-nums">{pts.map(p => formatY(p.y)).join(', ')}</span>
                 {series.length > 1 && <span className="truncate text-muted">{s.name}</span>}
               </div>

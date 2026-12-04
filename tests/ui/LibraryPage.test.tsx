@@ -244,15 +244,17 @@ describe('LibraryPage', () => {
     expect(own).not.toHaveTextContent('Chess.com accuracy');
   });
 
-  test('an opening filter from Account shows only that family, with a chip that clears it', async () => {
+  test('an opening filter from Account shows that family on that side, with a chip that clears it', async () => {
     setUsernames({ lichess: ['alice_test'] });
-    await saveGames(importPgnText(PGN, 'paste').games);
-    render(<LibraryPage navigate={vi.fn()} opening="Queen's Gambit" />);
-    const chip = await screen.findByRole('button', { name: "Clear opening filter Queen's Gambit" });
+    const asWhite = game('cccccccccc', 'alice_test', 'dan_test', '1-0', '1. d4 d5 2. c4');
+    await saveGames(importPgnText(`${PGN}\n\n${asWhite}`, 'paste').games);
+    render(<LibraryPage navigate={vi.fn()} opening="Queen's Gambit" openingSide="b" />);
+    const chip = await screen.findByRole('button', { name: "Clear opening filter Queen's Gambit · as Black" });
+    expect(chip).toHaveTextContent("Queen's Gambit · as Black");
     await waitFor(() => expect(rowsNow()).toHaveLength(1));
     expect(rowsNow()[0]).toHaveTextContent('carol_test');
     fireEvent.click(chip);
-    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    await waitFor(() => expect(rowsNow()).toHaveLength(3));
     expect(screen.queryByRole('button', { name: /Clear opening filter/ })).not.toBeInTheDocument();
   });
 });

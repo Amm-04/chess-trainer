@@ -29,7 +29,7 @@ function Rows({ rows, navigate }: { rows: OpeningRow[]; navigate: (p: Page) => v
             return (
               <tr key={`${r.side}${r.name}`} className="border-t border-line">
                 <td className="py-1.5 pr-3">
-                  <button type="button" data-slot="opening-link" onClick={() => navigate({ name: 'library', opening: r.name })}
+                  <button type="button" data-slot="opening-link" onClick={() => navigate({ name: 'library', opening: r.name, openingSide: r.side })}
                     title="Show these games in the Library"
                     className="cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-fg hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                     <span className="mr-2 text-xs text-subtle">{r.eco}</span>{r.name}

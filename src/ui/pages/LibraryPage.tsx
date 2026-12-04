@@ -70,7 +70,9 @@ function Filter({ label, value, onChange, options, className }: {
 /** The opening family, grouped as Account's openings report does: the name up to the first ':'. */
 const familyOf = (name: string) => name.split(':')[0].trim();
 
-export default function LibraryPage({ navigate, opening }: { navigate: (p: Page) => void; opening?: string }) {
+export default function LibraryPage({ navigate, opening, openingSide }: {
+  navigate: (p: Page) => void; opening?: string; openingSide?: Color;
+}) {
   const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [accuracy, setAccuracy] = useState<Record<string, number>>({});
@@ -80,7 +82,9 @@ export default function LibraryPage({ navigate, opening }: { navigate: (p: Page)
   const [siteFilter, setSiteFilter] = useState('all');
   const [resultFilter, setResultFilter] = useState('all');
   const [classFilter, setClassFilter] = useState('all');
+  // the side the user played comes with the opening (Account's rows are per side); cleared together
   const [openingFilter, setOpeningFilter] = useState(opening);
+  const sideFilter = openingFilter !== undefined ? openingSide : undefined;
   const [openings, setOpenings] = useState<OpeningIndex | null>(null);
   const [openingsFailed, setOpeningsFailed] = useState(false);
 
@@ -135,11 +139,13 @@ export default function LibraryPage({ navigate, opening }: { navigate: (p: Page)
       if (resultFilter !== 'all' && outcome(g.result, c) !== resultFilter) return false;
       if (classFilter !== 'all' && timeClassOf(g.timeControl) !== classFilter) return false;
       if (openingFilter !== undefined && familyOf(openingNames[g.id] ?? '') !== openingFilter) return false;
+      if (sideFilter !== undefined && c !== sideFilter) return false;
       return !q || g.white.toLowerCase().includes(q) || g.black.toLowerCase().includes(q);
     });
-  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter, openingFilter, openingNames]);
+  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter, openingFilter, sideFilter, openingNames]);
 
   // opening names load in their own chunk; until then an opening filter can't be applied
+  const chipText = `${openingFilter}${sideFilter ? ` · as ${sideFilter === 'w' ? 'White' : 'Black'}` : ''}`;
   const waitingForOpenings = openingFilter !== undefined && openings === null && !openingsFailed;
   const noNames = !settings.usernames.chesscom.length && !settings.usernames.lichess.length;
   const openImport = () => setImportOpen(true);
@@ -197,10 +203,10 @@ export default function LibraryPage({ navigate, opening }: { navigate: (p: Page)
           <Filter label="Result" value={resultFilter} onChange={setResultFilter} options={RESULT_FILTERS} className="w-36" />
           <Filter label="Time class" value={classFilter} onChange={setClassFilter} options={CLASS_FILTERS} className="w-44" />
           {openingFilter !== undefined && (
-            <button type="button" data-slot="filter-chip" aria-label={`Clear opening filter ${openingFilter}`}
+            <button type="button" data-slot="filter-chip" aria-label={`Clear opening filter ${chipText}`}
               onClick={() => setOpeningFilter(undefined)}
               className="inline-flex h-10 max-w-full cursor-pointer items-center gap-2 rounded-md border border-accent/40 bg-accent/12 px-3 text-sm text-fg hover:border-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-              <span className="truncate"><span className="text-muted">Opening:</span> {openingFilter}</span>
+              <span className="truncate"><span className="text-muted">Opening:</span> {chipText}</span>
               <span aria-hidden="true" className="text-muted">✕</span>
             </button>
           )}

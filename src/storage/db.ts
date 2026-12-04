@@ -61,12 +61,24 @@ async function currentAnalyses(): Promise<{ gameId: string; a: GameAnalysis }[]>
   return out;
 }
 
+/** Complete beats partial, then deeper wins. */
+const better = (a: GameAnalysis, than: GameAnalysis | undefined) =>
+  !than || (a.complete && !than.complete) || (a.complete === than.complete && a.depth > than.depth);
+
 /** The most useful stored analysis of a game at any depth: complete beats partial, then deeper wins. */
 export async function getBestAnalysis(gameId: string): Promise<GameAnalysis | undefined> {
   let best: GameAnalysis | undefined;
   for (const { gameId: id, a } of await currentAnalyses()) {
-    if (id !== gameId) continue;
-    if (!best || (a.complete && !best.complete) || (a.complete === best.complete && a.depth > best.depth)) best = a;
+    if (id === gameId && better(a, best)) best = a;
+  }
+  return best;
+}
+
+/** `getBestAnalysis` for every analysed game, in one pass over the store. */
+export async function getBestAnalyses(): Promise<Map<string, GameAnalysis>> {
+  const best = new Map<string, GameAnalysis>();
+  for (const { gameId, a } of await currentAnalyses()) {
+    if (better(a, best.get(gameId))) best.set(gameId, a);
   }
   return best;
 }

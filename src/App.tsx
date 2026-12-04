@@ -28,8 +28,11 @@ function AccountFallback() {
 
 export type Page =
   | { name: 'play' }
-  /** `opening`: show only games of this opening family (as Account's openings report groups them). */
-  | { name: 'library'; opening?: string }
+  /**
+   * `opening`: show only games of this opening family (as Account's openings report groups them);
+   * `openingSide`: and only those where the user played this colour.
+   */
+  | { name: 'library'; opening?: string; openingSide?: 'w' | 'b' }
   /** `ply`: open at this position instead of the start. */
   | { name: 'review'; gameId: string; ply?: number }
   | { name: 'account' }
@@ -62,7 +65,10 @@ export default function App() {
           : undefined}
       >
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={navigate} />}
-        {page.name === 'library' && <LibraryPage key={page.opening ?? ''} navigate={navigate} opening={page.opening} />}
+        {page.name === 'library' && (
+          <LibraryPage key={`${page.opening ?? ''}:${page.openingSide ?? ''}`} navigate={navigate}
+            opening={page.opening} openingSide={page.openingSide} />
+        )}
         {page.name === 'review' && engine && (
           <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={engine} navigate={navigate} />
         )}

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clear } from 'idb-keyval';
 import {
-  saveGames, listGames, getGame, deleteGame, getAnalysis, saveAnalysis, store, getBestAnalysis, listAnalysedGameIds,
+  saveGames, listGames, getGame, deleteGame, getAnalysis, saveAnalysis, store, getBestAnalysis, getBestAnalyses, listAnalysedGameIds,
 } from '../../src/storage/db';
 import { ANALYSIS_VERSION, type GameAnalysis } from '../../src/analysis/types';
 import type { ImportedGame } from '../../src/import/pgn';
@@ -97,6 +97,21 @@ describe('best stored analysis', () => {
     await saveAnalysis(analysis('a', 12));
     expect(await getBestAnalysis('a')).toMatchObject({ gameId: 'a', depth: 12 });
     expect(await getBestAnalysis('x')).toBeUndefined();
+  });
+
+  it('reads the best analysis of every game in one pass, by the same rule', async () => {
+    await saveAnalysis(analysis('1', 12));
+    await saveAnalysis(analysis('1', 16));
+    await saveAnalysis(analysis('2', 20, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('2', 12));
+    await saveAnalysis(analysis('3', 16, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('stale', 16, ANALYSIS_VERSION - 1));
+    await saveGames([game('unanalysed', '2024.01.01')]);
+    const best = await getBestAnalyses();
+    expect([...best.keys()].sort()).toEqual(['1', '2', '3']);
+    expect(best.get('1')).toMatchObject({ depth: 16, complete: true });
+    expect(best.get('2')).toMatchObject({ depth: 12, complete: true });
+    expect(best.get('3')).toMatchObject({ depth: 16, complete: false });
   });
 
   it('lists the ids with a complete current-version analysis at any depth', async () => {

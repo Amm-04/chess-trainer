@@ -10,17 +10,30 @@ import { formatDay, plural, toTime } from './format';
 const CLASSES: RatedClass[] = ['bullet', 'blitz', 'rapid', 'classical', 'daily'];
 
 /**
- * The user's rating in each imported, dated Chess.com game against a person, by time class.
- * Chess.com has no classical pool (long games are rated as rapid), so classical folds into rapid.
+ * Chess.com's own class for a PGN TimeControl tag: estimated duration base + 40 × increment seconds,
+ * under 180 s bullet, under 600 s blitz, otherwise rapid (it has no classical pool). Daily ("1/86400"),
+ * unlimited and unreadable controls give null.
  */
-export function chessComHistory(all: GameFacts[]): Partial<Record<RatedClass, LinePoint[]>> {
+export function chessComClass(tag: string | undefined): 'bullet' | 'blitz' | 'rapid' | null {
+  const m = tag === undefined ? null : /^(\d+)(?:\+(\d+))?$/.exec(tag.trim());
+  if (!m) return null;
+  const est = Number(m[1]) + 40 * Number(m[2] ?? 0);
+  return est < 180 ? 'bullet' : est < 600 ? 'blitz' : 'rapid';
+}
+
+/**
+ * The user's rating in each imported, dated Chess.com game against a person, by Chess.com's own
+ * time class (read from each game's TimeControl tag), oldest first.
+ */
+export function chessComHistory(
+  all: GameFacts[], timeControlOf: (id: string) => string | undefined,
+): Partial<Record<RatedClass, LinePoint[]>> {
   const out: Partial<Record<RatedClass, LinePoint[]>> = {};
   const games = all
     .filter(f => f.site === 'chess.com' && f.userElo !== undefined && f.date !== null && !f.vsComputer)
     .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : a.id < b.id ? -1 : 1));
   for (const f of games) {
-    const cls: RatedClass | null = f.timeClass === 'classical' ? 'rapid'
-      : f.timeClass === 'bullet' || f.timeClass === 'blitz' || f.timeClass === 'rapid' ? f.timeClass : null;
+    const cls = chessComClass(timeControlOf(f.id));
     if (cls) (out[cls] ??= []).push({ x: toTime(f.date!), y: f.userElo!, id: f.id });
   }
   return out;
@@ -31,7 +44,9 @@ interface Props {
   chessCom?: { username: string; points: Partial<Record<RatedClass, LinePoint[]>> };
 }
 
-function Panel({ title, caption, points, empty }: { title: string; caption: string; points: LinePoint[] | undefined; empty: string }) {
+function Panel({ title, caption, points, empty, mark }: {
+  title: string; caption: string; points: LinePoint[] | undefined; empty: string; mark?: 'line' | 'dot';
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -39,7 +54,7 @@ function Panel({ title, caption, points, empty }: { title: string; caption: stri
         {points?.length ? <span className="text-xs text-muted">{caption}</span> : null}
       </div>
       {points?.length
-        ? <LineChart series={[{ name: title, color: SERIES.primary, points }]} label={`${title} rating, ${caption}`}
+        ? <LineChart series={[{ name: title, color: SERIES.primary, points, mark }]} label={`${title} rating, ${caption}`}
             formatX={formatDay} formatY={v => String(Math.round(v))} height={180} />
         : <p className="m-0 rounded-md border border-dashed border-line-strong px-3 py-6 text-center text-xs text-muted">{empty}</p>}
     </div>
@@ -89,8 +104,10 @@ export function RatingChart({ lichess, chessCom }: Props) {
                       empty={`No Lichess ${CLASS_NAME[c].toLowerCase()} history.`} />
                   )}
                   {chessCom && (
-                    <Panel title="Chess.com" caption={`from your ${plural(cc?.length ?? 0, 'imported game')}`} points={cc}
-                      empty={`No imported Chess.com ${CLASS_NAME[c].toLowerCase()} games with a rating.`} />
+                    <Panel title="Chess.com" mark="dot" caption={`from your ${plural(cc?.length ?? 0, 'imported game')}`} points={cc}
+                      empty={c === 'daily'
+                        ? "Chess.com daily games aren't charted: their ratings come from imported live games only."
+                        : `No imported Chess.com ${CLASS_NAME[c].toLowerCase()} games with a rating.`} />
                   )}
                 </TabsContent>
               );

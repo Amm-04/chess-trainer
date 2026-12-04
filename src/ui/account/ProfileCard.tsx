@@ -68,11 +68,16 @@ export function ProfileCard({ site, username, state }: { site: Site; username: s
   const p = data?.profile;
   const name = SITE_NAME[site];
   const f = flag(p?.country);
+  const [failedAvatar, setFailedAvatar] = useState<string | undefined>(undefined);
   return (
     <Card aria-label={`${name} profile`} className="flex min-w-0 flex-col gap-4 p-5">
       <header className="flex items-center gap-3">
-        {p?.avatarUrl
-          ? <img src={p.avatarUrl} alt="" className="size-11 shrink-0 rounded-md border border-line object-cover" />
+        {p?.avatarUrl && failedAvatar !== p.avatarUrl
+          ? (
+            <img src={p.avatarUrl} alt="" referrerPolicy="no-referrer" loading="lazy"
+              onError={() => setFailedAvatar(p.avatarUrl)}
+              className="size-11 shrink-0 rounded-md border border-line object-cover" />
+          )
           : (
             <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-md border border-line bg-raised text-lg font-semibold text-muted">
               {(p?.username || username).slice(0, 1).toUpperCase()}

@@ -2,7 +2,7 @@ import type { Page } from '../../App';
 import type { AnalyzerStatus } from '../../analysis/backgroundAnalyzer';
 import type { GameFacts } from '../../analytics/facts';
 import type { Summary } from '../../analytics/summaries';
-import { LineChart, SERIES, type LineSeries } from '../charts/LineChart';
+import { LineChart, rollingAverage, SERIES, type LineSeries } from '../charts/LineChart';
 import { Button } from '../kit/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../kit/Card';
 import { formatDay, oneDecimal, plural, toTime } from './format';
@@ -39,6 +39,10 @@ export function AnalyzerProgress({ status, enabled, navigate }: { status?: Analy
   );
 }
 
+const AVERAGE_OF = 5;
+/** The average line breaks over a month without analysed games instead of bridging it. */
+const GAP_MS = 30 * 86_400_000;
+
 interface Props {
   summary: Summary;
   facts: GameFacts[];
@@ -52,9 +56,15 @@ export function AccuracyChart({ summary, facts, navigate, status, analysisEnable
   const site = facts
     .filter(f => f.side !== null && f.siteAccuracy !== undefined && f.date !== null)
     .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : a.id < b.id ? -1 : 1));
+  // One dot per game; only our rolling average is a line (several games a day would zigzag otherwise).
+  const ourPoints = ours.map(p => ({ x: toTime(p.date), y: p.accuracy, id: p.id }));
+  const average = rollingAverage(ourPoints, AVERAGE_OF);
   const series: LineSeries[] = [];
-  if (ours.length) series.push({ name: 'Ours', color: SERIES.primary, points: ours.map(p => ({ x: toTime(p.date), y: p.accuracy, id: p.id })) });
-  if (site.length) series.push({ name: 'Chess.com', color: SERIES.secondary, points: site.map(f => ({ x: toTime(f.date!), y: f.siteAccuracy!, id: f.id })) });
+  if (ourPoints.length) series.push({ name: 'Ours', color: SERIES.primary, points: ourPoints, mark: 'dot' });
+  if (average.length) series.push({ name: `${AVERAGE_OF}-game average`, color: SERIES.primary, points: average, breakGapMs: GAP_MS });
+  if (site.length) {
+    series.push({ name: 'Chess.com', color: SERIES.secondary, mark: 'dot', points: site.map(f => ({ x: toTime(f.date!), y: f.siteAccuracy!, id: f.id })) });
+  }
   const withAcc = facts.filter(f => f.accuracy !== undefined);
   const avg = withAcc.length ? withAcc.reduce((s, f) => s + f.accuracy!, 0) / withAcc.length : null;
   const undated = withAcc.length - ours.length;

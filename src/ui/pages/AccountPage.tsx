@@ -12,6 +12,7 @@ import { OpeningsTable } from '../account/OpeningsTable';
 import { ProfileCard, useProfile } from '../account/ProfileCard';
 import { RatingChart, chessComHistory } from '../account/RatingChart';
 import { ResultsPanel } from '../account/ResultsPanel';
+import { Button } from '../kit/Button';
 import { EmptyState } from '../kit/EmptyState';
 import { Skeleton } from '../kit/Skeleton';
 
@@ -32,8 +33,8 @@ export default function AccountPage({ navigate, analysis }: Props) {
 
   const [filterState, setFilterState] = useState<FilterState>(DEFAULT_FILTER);
   const filter = useMemo(() => toFilter(filterState), [filterState]);
-  const { facts, summary, all, openingsLoaded, loading } = useAccountData(filter, analysis?.done);
-  const ccHistory = useMemo(() => chessComHistory(all), [all]);
+  const { facts, summary, all, timeControls, openingsLoaded, loading, error, retry } = useAccountData(filter, analysis?.done);
+  const ccHistory = useMemo(() => chessComHistory(all, id => timeControls.get(id)), [all, timeControls]);
 
   const header = <h1 className="m-0 text-2xl font-semibold tracking-tight text-fg">Account</h1>;
 
@@ -67,7 +68,14 @@ export default function AccountPage({ navigate, analysis }: Props) {
         chessCom={chessComName ? { username: chessComName, points: ccHistory } : undefined}
       />
 
-      {loading ? (
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/45 bg-danger/12 px-4 py-3 text-sm text-danger-fg">
+          <span>Couldn't read your games{all.length > 0 ? ': showing what was read before' : ''}.</span>
+          <Button size="sm" onClick={retry}>Retry</Button>
+        </div>
+      )}
+
+      {error && all.length === 0 ? null : loading ? (
         <div className="flex flex-col gap-4" aria-label="Loading analytics">
           <Skeleton className="h-10" /><Skeleton className="h-48" /><Skeleton className="h-48" />
         </div>
