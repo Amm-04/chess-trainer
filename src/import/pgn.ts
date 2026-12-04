@@ -8,6 +8,10 @@ export interface ImportedGame {
   id: string; site: Site; white: string; black: string; result: string;
   date: string; timeControl?: string; whiteElo?: string; blackElo?: string;
   sanMoves: string[]; pgn: string; importedAt: number; source: 'paste' | 'file' | 'fetch' | 'play';
+  /** PGN Termination tag. */
+  termination?: string;
+  /** Chess.com's own accuracy figures, when the game was reviewed there. */
+  siteAccuracy?: { white: number; black: number };
 }
 
 const TAG_LINE = /^\s*\[\s*(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$/;
@@ -139,7 +143,7 @@ export function parseGame(
   return {
     game: {
       id, site, white, black, result: h.Result ?? '?', date,
-      timeControl: h.TimeControl, whiteElo: h.WhiteElo, blackElo: h.BlackElo,
+      timeControl: h.TimeControl, termination: h.Termination, whiteElo: h.WhiteElo, blackElo: h.BlackElo,
       sanMoves: san, pgn: pgn.replace(/\r\n?/g, '\n').trim(), importedAt: Date.now(), source,
     },
   };
@@ -175,4 +179,26 @@ export function userColor(g: ImportedGame, names: UsernameLists): Color | null {
   if (set.has(g.white.toLowerCase())) return 'w';
   if (set.has(g.black.toLowerCase())) return 'b';
   return null;
+}
+
+export type EndReason =
+  | 'checkmate' | 'resignation' | 'timeout' | 'stalemate' | 'repetition'
+  | 'agreement' | 'insufficient' | 'fifty-move' | 'abandoned' | 'other';
+
+const REASONS: [RegExp, EndReason][] = [
+  [/insufficient/i, 'insufficient'], // before timeout: 'drawn by timeout vs insufficient material'
+  [/time|forfeit/i, 'timeout'],
+  [/resign/i, 'resignation'],
+  [/stalemate/i, 'stalemate'],
+  [/repetition/i, 'repetition'],
+  [/agreement/i, 'agreement'],
+  [/fifty|50[- ]move/i, 'fifty-move'],
+  [/abandon/i, 'abandoned'],
+];
+
+/** How the game ended: a mating last move wins over the Termination tag's wording. */
+export function endReason(g: ImportedGame): EndReason {
+  if (g.sanMoves[g.sanMoves.length - 1]?.endsWith('#')) return 'checkmate';
+  const t = g.termination ?? '';
+  return REASONS.find(([re]) => re.test(t))?.[1] ?? 'other';
 }

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FetchError, fetchChessComPgn, fetchLichessPgn } from '../../src/import/fetchers';
-import { splitPgn } from '../../src/import/pgn';
+import { FetchError, fetchChessComGames, fetchLichessPgn } from '../../src/import/fetchers';
 
 const res = (status: number, body: unknown = '') =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -31,6 +30,12 @@ describe('fetchLichessPgn', () => {
     expect(pgn).toContain('L1');
     expect(seen!.url).toBe('https://lichess.org/api/games/user/Some%20User?max=10&clocks=false&evals=false&opening=false');
     expect(new Headers(seen!.init!.headers).get('Accept')).toBe('application/x-chess-pgn');
+  });
+  test('defaults to the 100 newest games', async () => {
+    let url = '';
+    const f = (async (u: string) => { url = u; return res(200, game('L1')); }) as unknown as typeof fetch;
+    await fetchLichessPgn('x', undefined, f);
+    expect(url).toContain('max=100&');
   });
   test('404 → not-found', async () => {
     await expect(fetchLichessPgn('nobody', 30, status(404))).rejects.toMatchObject({
@@ -67,47 +72,61 @@ describe('fetchLichessPgn', () => {
   });
 });
 
-describe('fetchChessComPgn', () => {
+describe('fetchChessComGames', () => {
+  const opts = { months: 2, maxGames: 50 };
   test('walks newest archive first and caps games', async () => {
     const requested: string[] = [];
     const f = archiveFetch(requested, {
       '2026/10': [g('o1'), g('o2')],
       '2026/11': [g('n1'), g('n2')],
     });
-    const pgn = await fetchChessComPgn('X', 3, f);
+    const games = await fetchChessComGames('X', { months: 2, maxGames: 3 }, f);
     expect(requested[0]).toBe('https://api.chess.com/pub/player/x/games/archives');
     expect(requested[1]).toMatch(/2026\/11$/);
-    const games = splitPgn(pgn);
     expect(games).toHaveLength(3);
-    expect(games.map(x => /Event "(\w+)"/.exec(x)![1])).toEqual(['n2', 'n1', 'o2']);
+    expect(games.map(x => /Event "(\w+)"/.exec(x.pgn)![1])).toEqual(['n2', 'n1', 'o2']);
   });
-  test('looks at no more than 2 months and skips non-chess variants', async () => {
+  test('months:1 reads only the newest archive and maps accuracies onto the newest games', async () => {
+    const requested: string[] = [];
+    const acc = { white: 91.5, black: 78.2 };
+    const f = archiveFetch(requested, {
+      '2026/10': [g('o1')],
+      '2026/11': [g('n1'), g('n2'), { ...g('n3'), accuracies: acc }],
+    });
+    const games = await fetchChessComGames('x', { months: 1, maxGames: 2 }, f);
+    expect(requested).toHaveLength(2); // archives list + newest month
+    expect(games).toHaveLength(2);
+    expect(games[0].siteAccuracy).toEqual(acc);
+    expect(games[0].pgn).toContain('n3');
+    expect(games[1].siteAccuracy).toBeUndefined();
+  });
+  test('honours a larger months setting and skips non-chess variants', async () => {
     const requested: string[] = [];
     const f = archiveFetch(requested, {
-      '2026/09': [g('a')], '2026/10': [g('b', 'chess960')], '2026/11': [g('c')],
+      '2026/08': [g('z')], '2026/09': [g('a')], '2026/10': [g('b', 'chess960')], '2026/11': [g('c')],
     });
-    const games = splitPgn(await fetchChessComPgn('x', 50, f));
-    expect(games).toHaveLength(1);
-    expect(requested).toHaveLength(3); // archives list + 2 months
+    const games = await fetchChessComGames('x', { months: 3, maxGames: 50 }, f);
+    expect(games).toHaveLength(2);
+    expect(requested).toHaveLength(4); // archives list + 3 months
   });
   test('404 on archives → not-found', async () => {
-    await expect(fetchChessComPgn('Nobody', 50, status(404))).rejects.toMatchObject({
+    await expect(fetchChessComGames('Nobody', opts, status(404))).rejects.toMatchObject({
       kind: 'not-found', message: 'No Chess.com user named "Nobody".',
     });
   });
   test('429 → rate-limited, 500 → network', async () => {
-    await expect(fetchChessComPgn('x', 50, status(429))).rejects.toMatchObject({ kind: 'rate-limited' });
-    await expect(fetchChessComPgn('x', 50, status(500))).rejects.toMatchObject({
+    await expect(fetchChessComGames('x', opts, status(429))).rejects.toMatchObject({ kind: 'rate-limited' });
+    await expect(fetchChessComGames('x', opts, status(500))).rejects.toMatchObject({
       kind: 'network', message: "Couldn't reach Chess.com. Check your connection.",
     });
   });
   test('fetch throws → network', async () => {
     const f = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
-    await expect(fetchChessComPgn('x', 50, f)).rejects.toMatchObject({ kind: 'network' });
+    await expect(fetchChessComGames('x', opts, f)).rejects.toMatchObject({ kind: 'network' });
   });
   test('empty archives → empty', async () => {
     const f = (async () => res(200, { archives: [] })) as unknown as typeof fetch;
-    await expect(fetchChessComPgn('x', 50, f)).rejects.toMatchObject({
+    await expect(fetchChessComGames('x', opts, f)).rejects.toMatchObject({
       kind: 'empty', message: 'No games found for "x".',
     });
   });

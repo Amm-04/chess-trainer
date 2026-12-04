@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { importPgnText, parseGame, splitPgn, userColor } from '../../src/import/pgn';
+import { endReason, importPgnText, parseGame, splitPgn, userColor } from '../../src/import/pgn';
 import type { ImportedGame } from '../../src/import/pgn';
 
 const fx = (n: string) => readFileSync(`tests/fixtures/pgn/${n}.pgn`, 'utf8').split('\r\n').join('\n');
@@ -127,5 +127,31 @@ describe('userColor', () => {
   test('userColor matches any listed name, case-insensitive', () => {
     expect(userColor(ok(GOOD), { chesscom: ['old_alice', 'BETATEST'], lichess: [] })).toBe('b');
     expect(userColor(ok(GOOD), { chesscom: ['old_alice'], lichess: [] })).toBeNull();
+  });
+});
+
+describe('endReason', () => {
+  const tagged = (termination: string | undefined, sanMoves = ['e4', 'e5']) =>
+    ({ termination, sanMoves } as ImportedGame);
+  test.each([
+    ['alice won on time', 'timeout'],
+    ['Time forfeit', 'timeout'],
+    ['bob won by resignation', 'resignation'],
+    ['Game drawn by repetition', 'repetition'],
+    ['Game drawn by agreement', 'agreement'],
+    ['Game drawn by stalemate', 'stalemate'],
+    ['Game drawn by insufficient material', 'insufficient'],
+    ['Game drawn by the fifty-move rule', 'fifty-move'],
+    ['Abandoned', 'abandoned'],
+    ['Normal', 'other'],
+  ])('%s -> %s', (t, expected) => expect(endReason(tagged(t))).toBe(expected));
+  test('a last SAN ending in # is checkmate whatever the tag says', () => {
+    expect(endReason(tagged('alice won by checkmate', ['e4', 'Qh7#']))).toBe('checkmate');
+    expect(endReason(tagged(undefined, ['e4', 'Qh7#']))).toBe('checkmate');
+  });
+  test('no termination and no mate is other', () => expect(endReason(tagged(undefined))).toBe('other'));
+  test('parseGame keeps the Termination tag', () => {
+    const g = ok('[Termination "bob won by resignation"]\n[Result "0-1"]\n\n1. e4 e5 0-1');
+    expect(g.termination).toBe('bob won by resignation');
   });
 });

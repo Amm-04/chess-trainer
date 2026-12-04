@@ -1,14 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
-import { userColor, type ImportedGame } from '../../import/pgn';
+import { timeClassOf, type TimeClass } from '../../chess/timeControl';
+import { endReason, userColor, type EndReason, type ImportedGame } from '../../import/pgn';
 import { deleteGame, getAnalysis, listGames } from '../../storage/db';
 import { useSettings } from '../../storage/SettingsContext';
 import ImportPanel from '../components/ImportPanel';
+import { Badge } from '../kit/Badge';
+import { Button } from '../kit/Button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../kit/Dialog';
+import { EmptyState } from '../kit/EmptyState';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../kit/Select';
+import { Skeleton } from '../kit/Skeleton';
 
-const SITE_LABEL = { 'chess.com': 'Chess.com', lichess: 'Lichess', other: 'Other' } as const;
+type Outcome = 'W' | 'L' | 'D' | '—';
 
-function outcome(result: string, color: Color | null): 'W' | 'L' | 'D' | '—' {
+function outcome(result: string, color: Color | null): Outcome {
   if (!color) return '—';
   if (result === '1/2-1/2') return 'D';
   if (result === '1-0') return color === 'w' ? 'W' : 'L';
@@ -16,11 +23,64 @@ function outcome(result: string, color: Color | null): 'W' | 'L' | 'D' | '—' {
   return '—';
 }
 
+const CHIP = {
+  W: { variant: 'best', label: 'Win' },
+  L: { variant: 'blunder', label: 'Loss' },
+  D: { variant: 'neutral', label: 'Draw' },
+  '—': { variant: 'neutral', label: 'Result unknown' },
+} as const;
+
+const SITE_LABEL = { 'chess.com': 'Chess.com', lichess: 'Lichess', other: 'Other' } as const;
+const CLASS_LABEL: Record<TimeClass, string> = {
+  bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', classical: 'Classical', unlimited: 'Unlimited', unknown: 'Unknown',
+};
+const REASON_LABEL: Record<EndReason, string> = {
+  checkmate: 'Checkmate', resignation: 'Resignation', timeout: 'On time', stalemate: 'Stalemate',
+  repetition: 'Repetition', agreement: 'Agreement', insufficient: 'Insufficient material',
+  'fifty-move': 'Fifty-move rule', abandoned: 'Abandoned', other: '',
+};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatDate(d: string): string {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(d);
+  return m && MONTHS[Number(m[2]) - 1] ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : d;
+}
+
+/** Task 13 fills this in once openings are detected; until then rows show no opening. */
+function openingName(_g: ImportedGame): string | undefined {
+  return undefined;
+}
+
+const SITE_FILTERS = [['all', 'All sites'], ['chess.com', 'Chess.com'], ['lichess', 'Lichess'], ['other', 'Other']] as const;
+const RESULT_FILTERS = [['all', 'All results'], ['W', 'Wins'], ['L', 'Losses'], ['D', 'Draws']] as const;
+const CLASS_FILTERS: [string, string][] = [
+  ['all', 'All time classes'],
+  ...(['bullet', 'blitz', 'rapid', 'classical', 'unlimited'] as const).map(c => [c, CLASS_LABEL[c]] as [string, string]),
+];
+
+function Filter({ label, value, onChange, options, className }: {
+  label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]; className?: string;
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label} className={className}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {options.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export default function LibraryPage({ navigate }: { navigate: (p: Page) => void }) {
   const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [accuracy, setAccuracy] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [siteFilter, setSiteFilter] = useState('all');
+  const [resultFilter, setResultFilter] = useState('all');
+  const [classFilter, setClassFilter] = useState('all');
 
   const latest = useRef(0);
   const refresh = useCallback(async () => {
@@ -49,41 +109,124 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
     await refresh();
   }
 
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return games.filter(g => {
+      const c = userColor(g, settings.usernames);
+      if (siteFilter !== 'all' && g.site !== siteFilter) return false;
+      if (resultFilter !== 'all' && outcome(g.result, c) !== resultFilter) return false;
+      if (classFilter !== 'all' && timeClassOf(g.timeControl) !== classFilter) return false;
+      return !q || g.white.toLowerCase().includes(q) || g.black.toLowerCase().includes(q);
+    });
+  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter]);
+
   const noNames = !settings.usernames.chesscom.length && !settings.usernames.lichess.length;
+  const openImport = () => setImportOpen(true);
 
   return (
-    <div className="library">
-      <h1>Library</h1>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 md:px-6">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h1 className="m-0 text-xl font-bold tracking-tight">Library</h1>
+          {loaded && games.length > 0 && (
+            <span className="text-sm text-muted tabular-nums">
+              {rows.length === games.length ? games.length : `${rows.length} of ${games.length}`}
+            </span>
+          )}
+        </div>
+        {games.length > 0 && <Button variant="primary" onClick={openImport}>Import games</Button>}
+      </header>
+
       {noNames && (
-        <div className="banner" role="status">
+        <div role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-muted">
           <span>Set your usernames so games show your colour and result.</span>
-          <button type="button" className="primary" onClick={() => navigate({ name: 'settings' })}>
-            Set your usernames
-          </button>
+          <Button size="sm" onClick={() => navigate({ name: 'settings' })}>Set your usernames</Button>
         </div>
       )}
-      <ImportPanel settings={settings} onImported={() => { void refresh(); }} />
-      <h2>Your games</h2>
-      {loaded && games.length === 0 && (
-        <p className="muted">No games yet. Use the import panel above to paste a PGN, upload a file, or fetch by username.</p>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Import games</DialogTitle>
+            <DialogDescription>Fetch from Chess.com or Lichess, paste a PGN, or upload PGN files.</DialogDescription>
+          </DialogHeader>
+          <ImportPanel settings={settings} onImported={() => { void refresh(); }} />
+        </DialogContent>
+      </Dialog>
+
+      {!loaded && (
+        <div className="flex flex-col gap-2" aria-label="Loading games">
+          {[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}
+        </div>
       )}
-      <ul className="game-list" aria-label="Games">
-        {games.map(g => {
+
+      {loaded && games.length === 0 && (
+        <EmptyState title="No games yet"
+          body={<p>Import your games from Chess.com or Lichess, or paste a PGN, then review them move by move.</p>}
+          action={{ label: 'Import games', onClick: openImport }} />
+      )}
+
+      {games.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="search" aria-label="Search games" placeholder="Search by player" value={query}
+            onChange={e => setQuery(e.target.value)}
+            className="h-10 min-w-40 flex-1 rounded-md border border-line bg-raised px-3 text-sm text-fg placeholder:text-subtle hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
+          <Filter label="Site" value={siteFilter} onChange={setSiteFilter} options={SITE_FILTERS} className="w-36" />
+          <Filter label="Result" value={resultFilter} onChange={setResultFilter} options={RESULT_FILTERS} className="w-36" />
+          <Filter label="Time class" value={classFilter} onChange={setClassFilter} options={CLASS_FILTERS} className="w-44" />
+        </div>
+      )}
+
+      {games.length > 0 && rows.length === 0 && (
+        <p className="m-0 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
+          No games match these filters
+        </p>
+      )}
+
+      <ul aria-label="Games" className="m-0 flex list-none flex-col gap-2 p-0">
+        {rows.map(g => {
           const c = userColor(g, settings.usernames);
+          const result = outcome(g.result, c);
+          const chip = CHIP[result];
           const opponent = c ? (c === 'w' ? g.black : g.white) : `${g.white} vs ${g.black}`;
+          const rating = c ? (c === 'w' ? g.blackElo : g.whiteElo) : undefined;
+          const tc = timeClassOf(g.timeControl);
+          const reason = REASON_LABEL[endReason(g)];
+          const opening = openingName(g);
+          const siteAcc = c ? g.siteAccuracy?.[c === 'w' ? 'white' : 'black'] : undefined;
+          const acc = accuracy[g.id] ?? (siteAcc !== undefined ? Math.round(siteAcc) : undefined);
           return (
-            <li key={g.id} className="game-row">
-              <button type="button" className="game-main" onClick={() => navigate({ name: 'review', gameId: g.id })}>
-                <span className="game-date">{g.date}</span>
-                <span className="game-opp">{opponent}</span>
-                <span>{c ? (c === 'w' ? 'White' : 'Black') : '—'}</span>
-                <span className="game-result">{outcome(g.result, c)}</span>
-                <span>{SITE_LABEL[g.site]}</span>
-                {accuracy[g.id] !== undefined && <span>Accuracy {accuracy[g.id]}%</span>}
+            <li key={g.id}
+              className="flex items-stretch rounded-lg border border-line bg-surface transition-colors hover:border-line-strong hover:bg-raised">
+              <button type="button" data-slot="game-row-main" onClick={() => navigate({ name: 'review', gameId: g.id })}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-3 text-left text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:gap-4 md:px-4">
+                <Badge variant={chip.variant} aria-label={chip.label} className="w-7 justify-center px-0">{result}</Badge>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-sm font-semibold">
+                    {opponent}{rating && <span className="ml-1.5 font-normal text-muted tabular-nums">({rating})</span>}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                    <span>{c ? (c === 'w' ? 'White' : 'Black') : '—'}</span>
+                    <span>{SITE_LABEL[g.site]}</span>
+                    {reason && <span>{reason}</span>}
+                    {opening && <span data-slot="opening" className="truncate text-subtle">{opening}</span>}
+                  </span>
+                </span>
+                {tc !== 'unknown' && <Badge className="hidden sm:inline-flex">{CLASS_LABEL[tc]}</Badge>}
+                {acc !== undefined && (
+                  <span className="hidden text-xs text-muted tabular-nums sm:block"
+                    title={accuracy[g.id] === undefined ? 'Accuracy reported by Chess.com' : undefined}>
+                    Accuracy {acc}%
+                  </span>
+                )}
+                <span className="shrink-0 text-xs text-muted tabular-nums">{formatDate(g.date)}</span>
               </button>
-              <button type="button" aria-label={`Delete game ${g.white} vs ${g.black}`} onClick={() => void remove(g)}>
-                Delete
-              </button>
+              <div className="flex items-center pr-2">
+                <Button variant="ghost" size="sm" aria-label={`Delete game ${g.white} vs ${g.black}`} onClick={() => void remove(g)}>
+                  Delete
+                </Button>
+              </div>
             </li>
           );
         })}

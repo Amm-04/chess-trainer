@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { FetchError, fetchLichessPgn } from '../../src/import/fetchers';
+import { FetchError, fetchChessComGames, fetchLichessPgn } from '../../src/import/fetchers';
 import { listGames, store } from '../../src/storage/db';
 import LibraryPage from '../../src/ui/pages/LibraryPage';
 
@@ -13,7 +13,7 @@ vi.mock('../../src/storage/db', async orig => {
 
 vi.mock('../../src/import/fetchers', async orig => {
   const actual = await orig<typeof import('../../src/import/fetchers')>();
-  return { ...actual, fetchLichessPgn: vi.fn(), fetchChessComPgn: vi.fn() };
+  return { ...actual, fetchLichessPgn: vi.fn(), fetchChessComGames: vi.fn() };
 });
 
 const game = (id: string, w: string, b: string, result: string, moves: string) =>
@@ -30,19 +30,50 @@ beforeEach(async () => {
   await clear(store);
   localStorage.clear();
   vi.mocked(fetchLichessPgn).mockReset();
+  vi.mocked(fetchChessComGames).mockReset();
 });
 
+// jsdom lacks the pointer/scroll APIs Radix Select calls when it opens.
+Object.assign(Element.prototype, {
+  hasPointerCapture: () => false,
+  setPointerCapture: () => {},
+  releasePointerCapture: () => {},
+  scrollIntoView: () => {},
+});
+
+const setUsernames = (u: object) =>
+  localStorage.setItem('chess-trainer:settings', JSON.stringify({ usernames: u, depth: 16, showBothSides: false }));
+
+async function openImport() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Import games' }));
+  await screen.findByRole('dialog');
+}
+// Radix tabs activate on mousedown, not click.
+const pickTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+async function closeImport() {
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+}
 async function pasteAndImport(text: string) {
+  if (!screen.queryByRole('dialog')) await openImport();
+  pickTab('Paste');
   fireEvent.change(screen.getByLabelText('PGN text'), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Import' }));
 }
+/** Open a kit Select by its label and choose an option. */
+async function choose(label: string, option: string) {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+const rowsNow = () => within(screen.getByRole('list', { name: 'Games' })).getAllByRole('listitem');
 
 describe('LibraryPage', () => {
   test('pasting two games imports them and lists two rows', async () => {
     render(<LibraryPage navigate={vi.fn()} />);
     await pasteAndImport(PGN);
     expect(await screen.findByText('Imported 2 games (0 duplicates skipped)')).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Games' })).getAllByRole('listitem')).toHaveLength(2));
+    await closeImport();
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
   });
 
   test('empty (aborted) games are reported as skipped, not as errors', async () => {
@@ -62,26 +93,31 @@ describe('LibraryPage', () => {
   });
 
   test('shows result from the user side once usernames are set', async () => {
-    localStorage.setItem('chess-trainer:settings', JSON.stringify({ usernames: { lichess: 'Alice_Test' }, depth: 16, showBothSides: false }));
+    setUsernames({ lichess: 'Alice_Test' });
     render(<LibraryPage navigate={vi.fn()} />);
     await pasteAndImport(PGN);
+    await screen.findByText(/^Imported 2 games/);
+    await closeImport();
     const rows = await waitFor(() => {
-      const r = screen.getAllByRole('listitem');
+      const r = rowsNow();
       expect(r).toHaveLength(2);
       return r;
     });
     expect(screen.queryByText('Set your usernames')).not.toBeInTheDocument();
     // Newest first: the 9-char id has the later date (alice as Black, won), then alice as White (won).
-    expect(rows[0]).toHaveTextContent('carol_testBlackW');
-    expect(rows[1]).toHaveTextContent('bob_testWhiteW');
+    expect(rows[0]).toHaveTextContent('carol_test');
+    expect(within(rows[0]).getByText('W')).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent('bob_test');
+    expect(within(rows[1]).getByText('W')).toBeInTheDocument();
   });
 
   test('displays a fetch error message', async () => {
     vi.mocked(fetchLichessPgn).mockRejectedValue(new FetchError('not-found', 'No Lichess user named "nobody_test".'));
     render(<LibraryPage navigate={vi.fn()} />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Username' }));
-    fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'lichess' } });
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'nobody_test' } });
+    await openImport();
+    pickTab('Username');
+    await choose('Site', 'Lichess');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Username' }), { target: { value: 'nobody_test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No Lichess user named "nobody_test".');
   });
@@ -90,9 +126,11 @@ describe('LibraryPage', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<LibraryPage navigate={vi.fn()} />);
     await pasteAndImport(PGN);
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    await screen.findByText(/^Imported 2 games/);
+    await closeImport();
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
     fireEvent.click(screen.getAllByRole('button', { name: /^Delete game/ })[0]);
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
     expect(window.confirm).toHaveBeenCalledWith('Delete this game?');
   });
 
@@ -102,15 +140,19 @@ describe('LibraryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set your usernames' }));
     expect(navigate).toHaveBeenCalledWith({ name: 'settings' });
     await pasteAndImport(PGN);
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
-    fireEvent.click(within(screen.getAllByRole('listitem')[0]).getAllByRole('button')[0]);
+    await screen.findByText(/^Imported 2 games/);
+    await closeImport();
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    fireEvent.click(within(rowsNow()[0]).getAllByRole('button')[0]);
     expect(navigate).toHaveBeenLastCalledWith({ name: 'review', gameId: expect.stringMatching(/^lichess:/) });
   });
 
   test('a stale refresh resolving late does not overwrite newer results', async () => {
     render(<LibraryPage navigate={vi.fn()} />);
     await pasteAndImport(PGN);
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    await screen.findByText(/^Imported 2 games/);
+    await closeImport();
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
     const [first, second] = await listGames();
 
     const defer = () => {
@@ -126,11 +168,59 @@ describe('LibraryPage', () => {
     await screen.findByText(/Imported 0 games/);
     await pasteAndImport(PGN); // triggers the newer refresh
     await waitFor(() => expect(vi.mocked(listGames)).toHaveBeenCalledTimes(4));
+    await closeImport();
 
     newer.resolve([first]);
-    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
     older.resolve([first, second]);
     await new Promise(r => setTimeout(r, 20));
-    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(rowsNow()).toHaveLength(1);
+  });
+
+  test('an empty library shows the empty state with an Import games action', async () => {
+    render(<LibraryPage navigate={vi.fn()} />);
+    expect(await screen.findByText('No games yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import games' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  test('the Wins filter hides losses, and search narrows by opponent', async () => {
+    setUsernames({ lichess: ['Alice_Test'] });
+    render(<LibraryPage navigate={vi.fn()} />);
+    await pasteAndImport([
+      game('aaaaaaaa', 'alice_test', 'bob_test', '1-0', '1. e4 e5 2. Nf3'),
+      game('ccccccc', 'alice_test', 'dave_test', '0-1', '1. d4 d5 2. c4'),
+    ].join('\n\n'));
+    await screen.findByText(/^Imported 2 games/);
+    await closeImport();
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+
+    await choose('Result', 'Wins');
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
+    expect(rowsNow()[0]).toHaveTextContent('bob_test');
+
+    await choose('Result', 'All results');
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search games' }), { target: { value: 'DAVE' } });
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
+    expect(rowsNow()[0]).toHaveTextContent('dave_test');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search games' }), { target: { value: 'zzz' } });
+    expect(await screen.findByText('No games match these filters')).toBeInTheDocument();
+  });
+
+  test('a Chess.com fetch stores the site accuracy from the archive', async () => {
+    const pgn = '[Event "Live Chess"]\n[Site "Chess.com"]\n[Link "https://www.chess.com/game/live/777"]\n'
+      + '[Date "2024.02.02"]\n[White "alice_test"]\n[Black "bob_test"]\n[Result "1-0"]\n'
+      + '[Termination "alice_test won by resignation"]\n\n1. e4 e5 1-0';
+    vi.mocked(fetchChessComGames).mockResolvedValue([{ pgn, siteAccuracy: { white: 93.1, black: 71.4 } }]);
+    render(<LibraryPage navigate={vi.fn()} />);
+    await openImport();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Username' }), { target: { value: 'alice_test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+    await screen.findByText('Imported 1 game (0 duplicates skipped)');
+    const [saved] = await listGames();
+    expect(saved.siteAccuracy).toEqual({ white: 93.1, black: 71.4 });
+    expect(saved.termination).toBe('alice_test won by resignation');
+    expect(fetchChessComGames).toHaveBeenCalledWith('alice_test', { months: 3, maxGames: 200 });
   });
 });
