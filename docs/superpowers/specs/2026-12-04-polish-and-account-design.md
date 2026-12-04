@@ -217,8 +217,10 @@ light engine pass for best moves or show labels without explanations).
    "Unknown". Works for pasted PGNs and both sites.
 3. **Background analysis pauses for the whole Play session and the whole
    time a Review or analysis board is open**, not just while the engine is
-   thinking. It yields between positions; an interrupted game keeps its
-   finished positions (v1 already saves partial analyses) and resumes later.
+   thinking. It aborts the current search as soon as the foreground claims
+   the engine; the interrupted game is restarted from its first position
+   later (at most about a minute of lost work) and its partial result is
+   never stored as complete.
    Clocked Play therefore always has the engine to itself.
 4. **The user's side comes from the Settings usernames**, which become a
    list per site so old usernames still count. Games where neither side
