@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { importPgnText, parseGame, splitPgn, userColor } from '../../src/import/pgn';
 import type { ImportedGame } from '../../src/import/pgn';
 
-const fx = (n: string) => readFileSync(`tests/fixtures/pgn/${n}.pgn`, 'utf8');
+const fx = (n: string) => readFileSync(`tests/fixtures/pgn/${n}.pgn`, 'utf8').split('\r\n').join('\n');
 const CHESSCOM = fx('chesscom');
 const LICHESS = fx('lichess');
 const CHESS960 = fx('chess960');
@@ -111,16 +111,21 @@ describe('importPgnText', () => {
 
 describe('userColor', () => {
   const g = ok(LICHESS);
-  test('matches case-insensitively', () => expect(userColor(g, { lichess: 'delta_test' })).toBe('b'));
-  test('white side', () => expect(userColor(g, { lichess: 'GAMMA_TEST' })).toBe('w'));
+  const L = (lichess: string[] = [], chesscom: string[] = []) => ({ chesscom, lichess });
+  test('matches case-insensitively', () => expect(userColor(g, L(['delta_test']))).toBe('b'));
+  test('white side', () => expect(userColor(g, L(['GAMMA_TEST']))).toBe('w'));
   test('uses the username for the matching site only', () => {
-    expect(userColor(g, { chesscom: 'gamma_test' })).toBeNull();
-    expect(userColor(ok(GOOD), { chesscom: 'betatest', lichess: 'alphatest' })).toBe('b');
+    expect(userColor(g, L([], ['gamma_test']))).toBeNull();
+    expect(userColor(ok(GOOD), L(['alphatest'], ['betatest']))).toBe('b');
   });
   test('play games: user is the side named You', () => {
     const w = { ...g, source: 'play' as const, white: 'You', black: 'Stockfish level 3' };
-    expect(userColor(w, {})).toBe('w');
-    expect(userColor({ ...w, white: 'Stockfish level 3', black: 'You' }, {})).toBe('b');
+    expect(userColor(w, L())).toBe('w');
+    expect(userColor({ ...w, white: 'Stockfish level 3', black: 'You' }, L())).toBe('b');
   });
-  test('no match gives null', () => expect(userColor(g, {})).toBeNull());
+  test('no match gives null', () => expect(userColor(g, L())).toBeNull());
+  test('userColor matches any listed name, case-insensitive', () => {
+    expect(userColor(ok(GOOD), { chesscom: ['old_alice', 'BETATEST'], lichess: [] })).toBe('b');
+    expect(userColor(ok(GOOD), { chesscom: ['old_alice'], lichess: [] })).toBeNull();
+  });
 });

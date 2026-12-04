@@ -12,10 +12,10 @@ describe('SettingsPage', () => {
     expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Lichess username'), { target: { value: '  name_test  ' } });
     expect(screen.getByText('Saved')).toBeInTheDocument();
-    expect(loadSettings().usernames.lichess).toBe('name_test');
+    expect(loadSettings().usernames.lichess).toEqual(['name_test']);
 
     fireEvent.change(screen.getByLabelText('Chess.com username'), { target: { value: 'other_test ' } });
-    expect(loadSettings().usernames.chesscom).toBe('other_test');
+    expect(loadSettings().usernames.chesscom).toEqual(['other_test']);
 
     fireEvent.click(screen.getByLabelText('Deep (20)'));
     expect(loadSettings().depth).toBe(20);

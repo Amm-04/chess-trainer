@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import type { Color } from '../analysis/types';
+import type { UsernameLists } from '../storage/settings';
 
 export type Site = 'chess.com' | 'lichess' | 'other';
 
@@ -166,13 +167,12 @@ export function importPgnText(
   return { games, errors, empty };
 }
 
-/** Which side the user played, by case-insensitive username match for the game's site. */
-export function userColor(g: ImportedGame, names: { chesscom?: string; lichess?: string }): Color | null {
+/** Which side the user played, by case-insensitive match against any of the site's listed names. */
+export function userColor(g: ImportedGame, names: UsernameLists): Color | null {
   if (g.source === 'play') return g.white === 'You' ? 'w' : 'b';
-  const name = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : undefined;
-  const n = name?.trim().toLowerCase();
-  if (!n) return null;
-  if (g.white.toLowerCase() === n) return 'w';
-  if (g.black.toLowerCase() === n) return 'b';
+  const list = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : [];
+  const set = new Set(list.map(n => n.trim().toLowerCase()).filter(Boolean));
+  if (set.has(g.white.toLowerCase())) return 'w';
+  if (set.has(g.black.toLowerCase())) return 'b';
   return null;
 }

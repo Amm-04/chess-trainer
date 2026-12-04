@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { fetchChessComPgn, fetchLichessPgn } from '../../import/fetchers';
 import { importPgnText, splitPgn } from '../../import/pgn';
 import { saveGames } from '../../storage/db';
-import type { Settings } from '../../storage/settings';
+import { primaryName, type Settings } from '../../storage/settings';
 
 type Tab = 'paste' | 'file' | 'username';
 type FetchSite = 'chesscom' | 'lichess';
@@ -16,7 +16,7 @@ export default function ImportPanel({ settings, onImported }: Props) {
   const [tab, setTab] = useState<Tab>('paste');
   const [text, setText] = useState('');
   const [site, setSite] = useState<FetchSite>('chesscom');
-  const [name, setName] = useState(settings.usernames.chesscom ?? '');
+  const [name, setName] = useState(primaryName(settings, 'chesscom') ?? '');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -50,7 +50,7 @@ export default function ImportPanel({ settings, onImported }: Props) {
     } finally { setBusy(false); }
   }
 
-  const pickSite = (s: FetchSite) => { setSite(s); setName(settings.usernames[s] ?? ''); };
+  const pickSite = (s: FetchSite) => { setSite(s); setName(primaryName(settings, s) ?? ''); };
 
   return (
     <section className="panel import-panel" aria-label="Import games">

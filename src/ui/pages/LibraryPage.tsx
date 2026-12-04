@@ -3,7 +3,7 @@ import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { userColor, type ImportedGame } from '../../import/pgn';
 import { deleteGame, getAnalysis, listGames } from '../../storage/db';
-import { loadSettings } from '../../storage/settings';
+import { useSettings } from '../../storage/SettingsContext';
 import ImportPanel from '../components/ImportPanel';
 
 const SITE_LABEL = { 'chess.com': 'Chess.com', lichess: 'Lichess', other: 'Other' } as const;
@@ -17,7 +17,7 @@ function outcome(result: string, color: Color | null): 'W' | 'L' | 'D' | '—' {
 }
 
 export default function LibraryPage({ navigate }: { navigate: (p: Page) => void }) {
-  const [settings] = useState(loadSettings);
+  const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [accuracy, setAccuracy] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
@@ -49,7 +49,7 @@ export default function LibraryPage({ navigate }: { navigate: (p: Page) => void 
     await refresh();
   }
 
-  const noNames = !settings.usernames.chesscom?.trim() && !settings.usernames.lichess?.trim();
+  const noNames = !settings.usernames.chesscom.length && !settings.usernames.lichess.length;
 
   return (
     <div className="library">

@@ -9,7 +9,7 @@ import { explain } from '../../explain/ruleExplainer';
 import type { Arrow } from '../../explain/types';
 import { userColor, type ImportedGame } from '../../import/pgn';
 import { getAnalysis, getGame, saveAnalysis } from '../../storage/db';
-import { loadSettings } from '../../storage/settings';
+import { useSettings } from '../../storage/SettingsContext';
 import AnalysisBoard from '../components/AnalysisBoard';
 import Board, { type Highlight } from '../components/Board';
 import EvalGraph from '../components/EvalGraph';
@@ -61,7 +61,7 @@ function squaresOf(uci: string | undefined): Partial<Record<Square, Highlight>> 
 }
 
 export default function ReviewPage({ gameId, engine, navigate }: Props) {
-  const [settings] = useState(loadSettings);
+  const [settings] = useSettings();
   const [phase, setPhase] = useState<Phase>('loading');
   const [game, setGame] = useState<ImportedGame | null>(null);
   const [color, setColor] = useState<Color | null>(null);
