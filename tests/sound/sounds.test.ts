@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configureSound, playSound, soundForMove, soundForSan } from '../../src/sound/sounds';
+import { configureSound, fadedVolume, playSound, soundForMove, soundForSan } from '../../src/sound/sounds';
 
 describe('soundForMove', () => {
   it.each([
@@ -58,5 +58,53 @@ describe('playSound', () => {
     expect(() => playSound('capture')).not.toThrow();
     await Promise.resolve();
     expect(play).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('checkmate fade-out', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    configureSound({ volume: 1, muted: false });
+  });
+
+  it('fadedVolume ramps linearly over the last half second and never exceeds the volume', () => {
+    expect(fadedVolume(0.8, 0, 2)).toBe(0.8);
+    expect(fadedVolume(0.8, 1.5, 2)).toBeCloseTo(0.8);
+    expect(fadedVolume(0.8, 1.75, 2)).toBeCloseTo(0.4);
+    expect(fadedVolume(0.8, 2, 2)).toBe(0);
+    expect(fadedVolume(0.8, 3, 2)).toBe(0);
+    expect(fadedVolume(0.8, 1, NaN)).toBe(0.8);
+  });
+
+  it('ramps the playing element down to 0 near its end', () => {
+    vi.useFakeTimers();
+    let t = 0;
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(2);
+    vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'get').mockImplementation(() => t);
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(false);
+    let el: HTMLMediaElement | undefined;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      el = this;
+      return Promise.resolve();
+    });
+    configureSound({ volume: 0.6, muted: false });
+    playSound('checkmate');
+    vi.advanceTimersByTime(80);
+    expect(el?.volume).toBeCloseTo(0.6);
+    t = 1.75;
+    vi.advanceTimersByTime(40);
+    expect(el?.volume).toBeCloseTo(0.3);
+    t = 2;
+    vi.advanceTimersByTime(40);
+    expect(el?.volume).toBe(0);
+  });
+
+  it('does not fade other cues', () => {
+    vi.useFakeTimers();
+    configureSound({ volume: 0.6, muted: false });
+    const spy = vi.spyOn(globalThis, 'setInterval');
+    playSound('move');
+    expect(spy).not.toHaveBeenCalled();
   });
 });

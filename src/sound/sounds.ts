@@ -47,6 +47,25 @@ function load(): Partial<Record<SoundName, HTMLAudioElement>> {
   return cache;
 }
 
+const FADE_SECONDS = 0.5;
+const FADE_TICK_MS = 40;
+
+/** Volume with a linear fade-out over the last FADE_SECONDS of a clip. */
+export function fadedVolume(volume: number, currentTime: number, duration: number): number {
+  if (!Number.isFinite(duration) || duration <= 0) return volume;
+  const left = Math.max(0, duration - currentTime);
+  return volume * Math.min(1, left / FADE_SECONDS);
+}
+
+/** Hides the abrupt end of a truncated clip by ramping the element's volume down. */
+function fadeOut(a: HTMLAudioElement, volume: number): void {
+  const id = setInterval(() => {
+    a.volume = Math.min(volume, Math.max(0, fadedVolume(volume, a.currentTime, a.duration)));
+    if (a.ended || a.paused) clearInterval(id);
+  }, FADE_TICK_MS);
+  a.addEventListener('ended', () => clearInterval(id), { once: true });
+}
+
 /** Plays a cue; no-op when muted, silent, or audio is unavailable. Overlapping calls overlap. */
 export function playSound(name: SoundName): void {
   if (muted || volume <= 0) return;
@@ -55,6 +74,7 @@ export function playSound(name: SoundName): void {
     if (!src) return;
     const a = src.cloneNode() as HTMLAudioElement;
     a.volume = volume;
+    if (name === 'checkmate') fadeOut(a, volume); // the clip is truncated, so fade its tail
     void Promise.resolve(a.play()).catch(() => {}); // autoplay policy / unsupported media
   } catch {
     // audio unavailable
