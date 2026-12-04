@@ -39,17 +39,40 @@ describe('summarize', () => {
     expect(s.streaks.bestWin).toBe(3);
   });
 
-  it('streaks sort undated games last, ties by id, and skip undecided games', () => {
+  it('streaks break date ties by id, skip undecided games and leave undated games out', () => {
     const s = summarize([
-      fact({ id: 'b', date: '2026-11-05', outcome: 'win' }),
+      fact({ id: 'b', date: '2026-11-05', outcome: 'loss' }),
       fact({ id: 'a', date: '2026-11-05', outcome: 'win' }),
-      fact({ id: 'c', date: '2026-11-01', outcome: 'win' }),
+      fact({ id: 'c', date: '2026-11-04', outcome: 'win' }),
       fact({ id: 'd', date: '2026-11-02', outcome: 'loss' }),
       fact({ id: 'e', date: '2026-11-06', outcome: null }),
       fact({ id: 'f', date: null, outcome: 'draw' }),
     ]);
-    expect(s.streaks.current).toEqual({ kind: 'draw', length: 1 });
+    expect(s.streaks.current).toEqual({ kind: 'loss', length: 1 });
     expect(s.streaks.bestWin).toBe(2);
+  });
+
+  it('undated games never count towards the best win streak', () => {
+    const s = summarize([
+      fact({ date: '2026-11-01', outcome: 'win' }),
+      fact({ date: null, outcome: 'win' }),
+      fact({ date: null, outcome: 'win' }),
+    ]);
+    expect(s.streaks).toEqual({ current: { kind: 'win', length: 1 }, bestWin: 1 });
+  });
+
+  it('only undated games: no streak at all', () => {
+    expect(summarize([fact({ date: null })]).streaks).toEqual({ current: null, bestWin: 0 });
+  });
+
+  it('wins, draws, losses, undecided and unknown side add up to the total', () => {
+    const s = summarize([
+      fact(), fact({ outcome: 'loss' }), fact({ outcome: 'draw' }),
+      fact({ outcome: null }), fact({ outcome: null, side: 'b' }), fact({ side: null, outcome: null }),
+    ]);
+    expect(s.undecided).toBe(2);
+    expect(s.results.win + s.results.draw + s.results.loss + s.undecided + s.unknownSide).toBe(s.total);
+    expect(s.total).toBe(6);
   });
 
   it('no decided games: no current streak', () => {
@@ -101,13 +124,14 @@ describe('summarize', () => {
     const s = summarize([
       fact({ opening: { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation' }, side: 'b', analysed: true, accuracy: 80 }),
       fact({ opening: { eco: 'B70', name: 'Sicilian Defense: Dragon Variation' }, side: 'b', outcome: 'loss' }),
+      fact({ opening: { eco: 'B70', name: 'Sicilian Defense: Dragon Variation' }, side: 'b', outcome: null }),
       fact({ opening: { eco: 'B20', name: 'Sicilian Defense' }, side: 'b', outcome: 'draw', analysed: true, accuracy: 70 }),
       fact({ opening: { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation' }, side: 'w' }),
       fact({ opening: { eco: 'C60', name: 'Ruy Lopez' }, side: null, outcome: null }),
     ]);
     expect(s.openings).toEqual([
-      { side: 'b', eco: 'B20', name: 'Sicilian Defense', games: 3, win: 1, draw: 1, loss: 1, avgAccuracy: 75 },
-      { side: 'w', eco: 'B90', name: 'Sicilian Defense', games: 1, win: 1, draw: 0, loss: 0 },
+      { side: 'b', eco: 'B20', name: 'Sicilian Defense', games: 4, win: 1, draw: 1, loss: 1, undecided: 1, analysed: 2, avgAccuracy: 75 },
+      { side: 'w', eco: 'B90', name: 'Sicilian Defense', games: 1, win: 1, draw: 0, loss: 0, undecided: 0, analysed: 0 },
     ]);
   });
 
@@ -138,6 +162,21 @@ describe('summarize', () => {
       { motif: 'hung-piece', count: 2, examples: [{ gameId: 'm1', ply: 21 }, { gameId: 'm2', ply: 50 }] },
       { motif: 'fork', count: 1, examples: [{ gameId: 'm1', ply: 15 }] },
     ]);
+  });
+
+  it('caps motif examples at 5 per motif, most recent first, undated last', () => {
+    const ex = (id: string, date: string | null) => fact({
+      id, date, analysed: true, motifs: { fork: 1 }, examples: [{ motif: 'fork', ply: 9 }],
+    });
+    const s = summarize([
+      ex('u', null), ex('a', '2026-01-01'), ex('b', '2026-03-01'), ex('c', '2026-02-01'),
+      ex('d', '2026-05-01'), ex('e', '2026-04-01'), ex('f', '2026-06-01'),
+    ]);
+    const fork = s.mistakes.motifs.find(m => m.motif === 'fork')!;
+    expect(fork.count).toBe(7);
+    expect(fork.examples.map(e => e.gameId)).toEqual(['f', 'd', 'e', 'b', 'c']);
+    const s2 = summarize([ex('u', null), ex('a', '2026-01-01')]);
+    expect(s2.mistakes.motifs[0].examples.map(e => e.gameId)).toEqual(['a', 'u']);
   });
 
   it('analysed games of unknown side are not counted as analysed', () => {

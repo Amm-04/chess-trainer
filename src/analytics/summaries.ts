@@ -7,19 +7,26 @@ import type { ErrorCounts, GameFacts, Phase } from './facts';
 export interface Filter { site?: 'lichess' | 'chess.com'; timeClass?: TimeClass; from?: string; to?: string; includeComputer: boolean }
 
 type Record3 = { win: number; loss: number; draw: number };
+export interface OpeningRow {
+  side: Color; eco: string; name: string; games: number;
+  win: number; draw: number; loss: number; undecided: number; analysed: number; avgAccuracy?: number;
+}
 
 export interface Summary {
   total: number; unknownSide: number;
   /** Games with a known side and a complete analysis: the coverage of accuracy and mistake stats. */
   analysed: number;
   results: Record3;
+  /** Known-side games without a result ('*' or '?'): win + draw + loss + undecided + unknownSide === total. */
+  undecided: number;
   byTimeClass: Record<string, Record3>;
   byColor: Record<Color, Record3>;
   byOppRating: ({ band: string } & Record3)[];
   streaks: { current: { kind: 'win' | 'loss' | 'draw'; length: number } | null; bestWin: number };
   endings: Record<EndReason, number>;
   accuracyTrend: { date: string; accuracy: number; id: string }[];   // analysed games, oldest first
-  openings: { side: Color; eco: string; name: string; games: number; win: number; draw: number; loss: number; avgAccuracy?: number }[]; // sorted by games desc
+  /** games = win + draw + loss + undecided; avgAccuracy is over `analysed` of them. Sorted by games desc. */
+  openings: OpeningRow[];
   mistakes: { perGame: ErrorCounts; byPhase: Record<Phase, ErrorCounts>; motifs: { motif: Motif; count: number; examples: { gameId: string; ply: number }[] }[] };
 }
 
@@ -61,10 +68,11 @@ function chronological(a: GameFacts, b: GameFacts): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Undated games are left out: their place in the sequence is unknown. */
 function streaks(decided: GameFacts[]): Summary['streaks'] {
   let current = null as Summary['streaks']['current'];
   let bestWin = 0;
-  for (const f of [...decided].sort(chronological)) {
+  for (const f of decided.filter(x => x.date !== null).sort(chronological)) {
     const kind = f.outcome!;
     current = current?.kind === kind ? { kind, length: current.length + 1 } : { kind, length: 1 };
     if (kind === 'win') bestWin = Math.max(bestWin, current.length);
@@ -72,26 +80,39 @@ function streaks(decided: GameFacts[]): Summary['streaks'] {
   return { current, bestWin };
 }
 
+const MAX_MOTIF_EXAMPLES = 5;
+
+/** Most recent first (undated last), ties by id. */
+function newestFirst(a: GameFacts, b: GameFacts): number {
+  if (a.date !== b.date) {
+    if (a.date === null) return 1;
+    if (b.date === null) return -1;
+    return a.date > b.date ? -1 : 1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 const family = (name: string) => name.split(':')[0].trim();
 
-function openings(mine: GameFacts[]): Summary['openings'] {
-  const groups = new Map<string, Summary['openings'][number] & { accSum: number; accN: number }>();
+function openings(mine: GameFacts[]): OpeningRow[] {
+  const groups = new Map<string, OpeningRow & { accSum: number }>();
   for (const f of mine) {
     if (!f.opening) continue;
     const name = family(f.opening.name);
     const key = `${f.side}|${name}`;
     let g = groups.get(key);
     if (!g) {
-      g = { side: f.side!, eco: f.opening.eco, name, games: 0, win: 0, draw: 0, loss: 0, accSum: 0, accN: 0 };
+      g = { side: f.side!, eco: f.opening.eco, name, games: 0, win: 0, draw: 0, loss: 0, undecided: 0, analysed: 0, accSum: 0 };
       groups.set(key, g);
     }
     if (f.opening.eco < g.eco) g.eco = f.opening.eco; // the family's lowest code
     g.games++;
     if (f.outcome) g[f.outcome]++;
-    if (f.accuracy !== undefined) { g.accSum += f.accuracy; g.accN++; }
+    else g.undecided++;
+    if (f.accuracy !== undefined) { g.accSum += f.accuracy; g.analysed++; }
   }
   return [...groups.values()]
-    .map(({ accSum, accN, ...row }) => (accN > 0 ? { ...row, avgAccuracy: accSum / accN } : row))
+    .map(({ accSum, ...row }) => (row.analysed > 0 ? { ...row, avgAccuracy: accSum / row.analysed } : row))
     .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name) || a.side.localeCompare(b.side));
 }
 
@@ -104,7 +125,7 @@ function mistakes(analysed: GameFacts[]): Summary['mistakes'] {
     if (!row) { row = { motif, count: 0, examples: [] }; motifs.set(motif, row); }
     return row;
   };
-  for (const f of analysed) {
+  for (const f of [...analysed].sort(newestFirst)) {
     for (const phase of Object.keys(byPhase) as Phase[]) {
       for (const label of Object.keys(totals) as (keyof ErrorCounts)[]) {
         const n = f.errorsByPhase?.[phase][label] ?? 0;
@@ -113,7 +134,10 @@ function mistakes(analysed: GameFacts[]): Summary['mistakes'] {
       }
     }
     for (const [motif, count] of Object.entries(f.motifs ?? {}) as [Motif, number][]) motifRow(motif).count += count;
-    for (const ex of f.examples ?? []) motifRow(ex.motif).examples.push({ gameId: f.id, ply: ex.ply });
+    for (const ex of f.examples ?? []) {
+      const row = motifRow(ex.motif);
+      if (row.examples.length < MAX_MOTIF_EXAMPLES) row.examples.push({ gameId: f.id, ply: ex.ply });
+    }
   }
   const n = analysed.length;
   const perGame: ErrorCounts = n === 0 ? zeroErrors()
@@ -154,7 +178,7 @@ export function summarize(facts: GameFacts[]): Summary {
 
   return {
     total: facts.length, unknownSide: facts.length - mine.length, analysed: analysed.length,
-    results, byTimeClass, byColor, byOppRating, streaks: streaks(decided), endings, accuracyTrend,
+    results, undecided: mine.length - decided.length, byTimeClass, byColor, byOppRating, streaks: streaks(decided), endings, accuracyTrend,
     openings: openings(mine), mistakes: mistakes(analysed),
   };
 }

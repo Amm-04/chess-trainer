@@ -73,6 +73,24 @@ describe('gameFacts', () => {
   it('opponent names that look like bots are vs the computer', () => {
     expect(gameFacts(game({ white: 'Komodo-Bot' }), undefined, names, null).vsComputer).toBe(true);
     expect(gameFacts(game({ white: 'AI level 3' }), undefined, names, null).vsComputer).toBe(true);
+    for (const white of ['maia_bot', 'Bot level 3', 'my-bot', 'BOT', 'Computer 2', 'stockfish16']) {
+      expect(gameFacts(game({ white }), undefined, names, null).vsComputer, white).toBe(true);
+    }
+  });
+
+  it('"bot" only counts as a standalone token', () => {
+    for (const white of ['Talbot', 'Abbot', 'bottleneck', 'Robotnik']) {
+      expect(gameFacts(game({ white }), undefined, names, null).vsComputer, white).toBe(false);
+    }
+  });
+
+  it('a complete analysis with no moves by the user gives no accuracy and is not analysed', () => {
+    // the opponent (White) moved once, then the game ended before the user's first move
+    const f = gameFacts(game({ sanMoves: ['e4'] }), analysis([move(1, 'good', START)]), names, null);
+    expect(f.analysed).toBe(false);
+    expect(f.accuracy).toBeUndefined();
+    expect(f.labels).toBeUndefined();
+    expect(f.errorsByPhase).toBeUndefined();
   });
 
   it('unknown side gives null side, outcome and no Elo split', () => {

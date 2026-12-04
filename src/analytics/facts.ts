@@ -14,7 +14,8 @@ export interface GameFacts {
   id: string; site: ImportedGame['site']; date: string | null /* YYYY-MM-DD */; timeClass: TimeClass;
   side: Color | null; outcome: 'win' | 'loss' | 'draw' | null; userElo?: number; oppElo?: number; opponent: string;
   vsComputer: boolean; opening: Opening | null; end: EndReason;
-  /** A complete analysis of this game exists (partial analyses are ignored). */
+  /** A complete analysis of this game exists (partial analyses are ignored) and,
+   *  with the side known, the user made at least one move in it. */
   analysed: boolean;
   /** The user's accuracy from our analysis; only with a known side and a complete analysis. */
   accuracy?: number;
@@ -29,7 +30,8 @@ export interface GameFacts {
 const ENDGAME_MATERIAL = 13;
 const OPENING_LAST_MOVE = 10;
 const MAX_EXAMPLES = 3;
-const COMPUTER_NAME = /stockfish|computer|bot|AI level/i;
+/** 'bot' only as a standalone token: 'maia_bot' and 'my-bot' match, 'Talbot' does not. */
+const COMPUTER_NAME = /stockfish|computer|AI level|(?:^|[^a-z0-9])bot(?:[^a-z0-9]|$)/i;
 const SEVERITY: Record<ErrorLabel, number> = { blunder: 0, mistake: 1, inaccuracy: 2 };
 
 /** Opening through move 10; endgame once both sides' pieces (no pawns, no kings) total 13 or less. */
@@ -95,7 +97,8 @@ export function gameFacts(
   // with the side unknown either player could be the opponent
   const vsComputer = g.source === 'play'
     || (side !== null ? COMPUTER_NAME.test(opponent) : COMPUTER_NAME.test(g.white) || COMPUTER_NAME.test(g.black));
-  const analysed = a?.complete === true;
+  // with no user moves there is nothing to measure (e.g. the opponent resigned before the user's first move)
+  const analysed = a?.complete === true && (side === null || a.moves.some(m => m.color === side));
   const facts: GameFacts = {
     id: g.id, site: g.site, date: isoDate(g.date), timeClass: timeClassOf(g.timeControl),
     side, outcome: outcomeOf(g.result, side), opponent, vsComputer,
