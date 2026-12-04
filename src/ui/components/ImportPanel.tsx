@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { refreshBackgroundAnalysis } from '../../analysis/backgroundAnalyzer';
 import { fetchChessComGames, fetchLichessPgn } from '../../import/fetchers';
 import { importPgnText, splitPgn, type ImportedGame } from '../../import/pgn';
 import { saveGames } from '../../storage/db';
@@ -44,6 +45,7 @@ export default function ImportPanel({ settings, onImported }: Props) {
       for (const g of r.games) games.push(siteAccuracy ? { ...g, siteAccuracy } : g);
     }
     const saved = await saveGames(games);
+    if (saved.added > 0) refreshBackgroundAnalysis();
     dups += saved.duplicates;
     const summary = `Imported ${plural(saved.added, 'game', 'games')} (${plural(dups, 'duplicate', 'duplicates')} skipped)`
       + (empty > 0 ? `. ${plural(empty, 'empty game', 'empty games')} skipped.` : '');

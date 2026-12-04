@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
+import { useBackgroundAnalyzer } from './analysis/backgroundAnalyzer';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
 import { useSoundSettings } from './sound/sounds';
+import { useSettings } from './storage/SettingsContext';
 import AccountPage from './ui/pages/AccountPage';
 import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
 import ReviewPage from './ui/pages/ReviewPage';
 import SettingsPage from './ui/pages/SettingsPage';
+import AnalysisStatus, { hasAnalysisStatus } from './ui/shell/AnalysisStatus';
 import AppShell from './ui/shell/AppShell';
 
 export type Page =
@@ -19,6 +22,8 @@ export type Page =
 
 export default function App() {
   useSoundSettings();
+  const [settings] = useSettings();
+  const analysis = useBackgroundAnalyzer();
   const [page, setPage] = useState<Page>({ name: 'play' });
   const [engine, setEngine] = useState<Engine | null>(null);
   // The shared engine is created in an effect (never during render) the first time a page needs it.
@@ -28,7 +33,13 @@ export default function App() {
 
   return (
     <>
-      <AppShell page={page} navigate={setPage}>
+      <AppShell
+        page={page}
+        navigate={setPage}
+        status={hasAnalysisStatus(analysis, settings.backgroundAnalysis)
+          ? <AnalysisStatus status={analysis} pause={analysis.pause} resume={analysis.resume} />
+          : undefined}
+      >
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
         {page.name === 'library' && <LibraryPage navigate={setPage} />}
         {page.name === 'review' && engine && (

@@ -2,6 +2,7 @@ import { Chess, type Square } from 'chess.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import { analyzeGame } from '../../analysis/analyzeGame';
+import { refreshBackgroundAnalysis } from '../../analysis/backgroundAnalyzer';
 import { explainerFor } from '../../analysis/explainerFor';
 import type { AnalyzedMove, Color, Eval, GameAnalysis, MoveLabel } from '../../analysis/types';
 import { START_FEN, lineToSan, playLine, uciToSquares } from '../../chess/notation';
@@ -135,7 +136,7 @@ export default function ReviewPage({ gameId, engine, navigate }: Props) {
     cancelRef.current = () => { cancelled = true; ctrl.abort(); };
     const live = () => !ctrl.signal.aborted || cancelled;
 
-    const save = (a: GameAnalysis) => saveAnalysis(a).catch(() => {
+    const save = (a: GameAnalysis) => saveAnalysis(a).then(refreshBackgroundAnalysis, () => {
       if (live()) setSaveError("Couldn't save the analysis. It will be redone next time.");
     });
 
