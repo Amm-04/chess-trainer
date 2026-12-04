@@ -17,12 +17,14 @@ const game = (id: string, date: string): ImportedGame => ({
 class HookedEngine extends FakeEngine {
   beforeSearch: (() => void) | null = null;
   fail: Error | null = null;
+  emptyOnce = false;
   constructor() { super(scholarFixture().map); }
   override analyse(fen: string, opts: AnalyseOptions, u?: Parameters<Engine['analyse']>[2], signal?: AbortSignal) {
     const hook = this.beforeSearch;
     this.beforeSearch = null;
     hook?.();
     if (this.fail) return Promise.reject(this.fail);
+    if (this.emptyOnce) { this.emptyOnce = false; return Promise.resolve([]); }
     return super.analyse(fen, opts, u, signal);
   }
 }
@@ -36,6 +38,7 @@ interface Harness {
   analysed: Set<string>;
   settings: { enabled: boolean; names: UsernameLists };
   onSave: ((a: GameAnalysis) => void) | null;
+  saveError: Error | null;
 }
 
 let current: Harness | null = null;
@@ -53,12 +56,13 @@ function setup(games: ImportedGame[], analysed: string[] = []): Harness {
     analysed: new Set(analysed),
     settings: { enabled: true, names: { chesscom: [], lichess: [] } },
     onSave: null,
+    saveError: null,
   };
   h.analyzer = createBackgroundAnalyzer({
     engine: h.engineGetter as () => Engine,
     listGames: async () => [...h.games],
     analysedIds: async () => new Set(h.analysed),
-    save: async a => { h.saved.push(a); if (a.complete) h.analysed.add(a.gameId); h.onSave?.(a); },
+    save: async a => { if (h.saveError) throw h.saveError; h.saved.push(a); if (a.complete) h.analysed.add(a.gameId); h.onSave?.(a); },
     names: () => h.settings.names,
     enabled: () => h.settings.enabled,
   });
@@ -78,7 +82,7 @@ afterEach(() => {
 describe('background analyzer', () => {
   test('analyses 2 unanalysed games newest-first and saves complete analyses at depth 12', async () => {
     const h = setup([game('newer', '2024.05.02'), game('older', '2024.05.01')]);
-    expect(h.analyzer.status()).toEqual({ state: 'idle', done: 0, total: 0 });
+    expect(h.analyzer.status()).toEqual({ state: 'idle', done: 0, total: 0, skipped: 0 });
     h.analyzer.start();
     await settle(h, 'done');
     expect(h.saved.map(a => a.gameId)).toEqual(['newer', 'older']);
@@ -87,7 +91,7 @@ describe('background analyzer', () => {
     expect(h.engine.calls.every(c => c.opts.depth === 12)).toBe(true);
     // nobody's names listed: the side is unknown and both sides are analysed
     expect(h.saved[0].userColor).toBeNull();
-    expect(h.analyzer.status()).toEqual({ state: 'done', done: 2, total: 2 });
+    expect(h.analyzer.status()).toEqual({ state: 'done', done: 2, total: 2, skipped: 0 });
   });
 
   test('skips games that already have a complete analysis', async () => {
@@ -95,7 +99,7 @@ describe('background analyzer', () => {
     h.analyzer.start();
     await settle(h, 'done');
     expect(h.saved.map(a => a.gameId)).toEqual(['older']);
-    expect(h.analyzer.status()).toEqual({ state: 'done', done: 2, total: 2 });
+    expect(h.analyzer.status()).toEqual({ state: 'done', done: 2, total: 2, skipped: 0 });
   });
 
   test('never creates the engine when there is nothing to do', async () => {
@@ -223,6 +227,43 @@ describe('background analyzer', () => {
     h.analyzer.start();
     await settle(h, 'done');
     expect(h.saved.map(a => a.gameId)).toEqual(['ok']);
-    expect(h.analyzer.status()).toMatchObject({ done: 1, total: 2 });
+    expect(h.analyzer.status()).toMatchObject({ done: 1, total: 2, skipped: 1 });
+  });
+
+  test('a position the engine returns no analysis for skips that game; the queue continues', async () => {
+    const h = setup([game('newer', '2024.05.02'), game('older', '2024.05.01')]);
+    h.engine.emptyOnce = true;
+    h.analyzer.start();
+    await settle(h, 'done');
+    expect(h.saved.map(a => a.gameId)).toEqual(['older']);
+    expect(h.analyzer.status()).toEqual({ state: 'done', done: 1, total: 2, skipped: 1 });
+  });
+
+  test('a failed save is an error, not a skipped game; resume() retries', async () => {
+    const h = setup([game('a', '2024.05.02')]);
+    h.saveError = new Error('QuotaExceededError');
+    h.analyzer.start();
+    await settle(h, 'error');
+    expect(h.analyzer.status()).toMatchObject({
+      error: "Couldn't save analyses — storage may be full.", skipped: 0, done: 0,
+    });
+    h.saveError = null;
+    h.analyzer.resume();
+    await settle(h, 'done');
+    expect(h.saved.map(a => a.gameId)).toEqual(['a']);
+  });
+
+  test('resume() after an engine failure uses the fresh engine the getter returns', async () => {
+    const h = setup([game('a', '2024.05.02')]);
+    const dead = new HookedEngine();
+    dead.fail = new EngineError('The chess engine stopped unexpectedly.');
+    let engine: Engine = dead;
+    h.engineGetter.mockImplementation(() => engine);
+    h.analyzer.start();
+    await settle(h, 'error');
+    engine = h.engine; // what getSharedEngine() does once the old worker has failed
+    h.analyzer.resume();
+    await settle(h, 'done');
+    expect(h.saved.map(a => a.gameId)).toEqual(['a']);
   });
 });

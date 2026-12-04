@@ -34,6 +34,11 @@ export class EngineError extends Error {
   }
 }
 
+/** The engine answered but gave no line for one position: that game can't be analysed, the engine is fine. */
+export class NoAnalysisError extends EngineError {
+  constructor() { super('The chess engine returned no analysis.'); }
+}
+
 const abortError = () => new DOMException('Aborted', 'AbortError');
 const disposedError = () => new Error('Engine disposed');
 

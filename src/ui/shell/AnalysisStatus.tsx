@@ -1,11 +1,17 @@
 import type { AnalyzerStatus } from '../../analysis/backgroundAnalyzer';
 import { Button } from '../kit/Button';
 
-/** Shown only while there is background work to report: running, waiting, paused by the user, or failed. */
+/**
+ * Shown only while there is something to report: running, waiting, paused by the user, failed, or
+ * finished with games that couldn't be analysed.
+ */
 export function hasAnalysisStatus(s: AnalyzerStatus, enabled: boolean): boolean {
   if (s.state === 'running' || s.state === 'waiting' || s.state === 'error') return true;
-  return s.state === 'paused' && enabled && s.done < s.total; // switched off in Settings: hidden
+  if (s.state === 'done') return s.skipped > 0;
+  return s.state === 'paused' && enabled && s.done + s.skipped < s.total; // switched off in Settings: hidden
 }
+
+const couldNot = (n: number) => `${n} ${n === 1 ? 'game' : 'games'} couldn't be analysed`;
 
 interface Props {
   status: AnalyzerStatus;
@@ -30,7 +36,10 @@ export default function AnalysisStatus({ status, pause, resume }: Props) {
       </div>
     );
   }
-  const { done, total, state } = status;
+  const { done, total, state, skipped } = status;
+  if (state === 'done') {
+    return <span className="truncate md:whitespace-normal" title={couldNot(skipped)}>{couldNot(skipped)}</span>;
+  }
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const paused = state === 'paused';
   return (
@@ -42,6 +51,7 @@ export default function AnalysisStatus({ status, pause, resume }: Props) {
         <span className="sr-only md:not-sr-only">{VERB[state] ?? 'Analysing'} </span>
         {done} / {total}
         {state === 'waiting' && <span className="sr-only md:not-sr-only"> · engine in use</span>}
+        {skipped > 0 && <span className="sr-only md:not-sr-only"> · {skipped} skipped</span>}
       </span>
       <div
         role="progressbar"

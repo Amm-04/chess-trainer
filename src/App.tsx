@@ -26,24 +26,30 @@ export default function App() {
   const analysis = useBackgroundAnalyzer();
   const [page, setPage] = useState<Page>({ name: 'play' });
   const [engine, setEngine] = useState<Engine | null>(null);
-  // The shared engine is created in an effect (never during render) the first time a page needs it.
+  const needsEngine = (p: Page) => p.name === 'play' || p.name === 'review';
+  // The shared engine is created in an effect or handler (never during render) when a page needs it.
+  // Re-read on every navigation, so a page opened after the worker failed gets a fresh engine.
   useEffect(() => {
-    if (page.name === 'play' || page.name === 'review') setEngine(getSharedEngine());
-  }, [page.name]);
+    if (needsEngine(page)) setEngine(getSharedEngine());
+  }, []); // first page only; navigate() handles the rest
+  const navigate = (p: Page) => {
+    if (needsEngine(p)) setEngine(getSharedEngine());
+    setPage(p);
+  };
 
   return (
     <>
       <AppShell
         page={page}
-        navigate={setPage}
+        navigate={navigate}
         status={hasAnalysisStatus(analysis, settings.backgroundAnalysis)
           ? <AnalysisStatus status={analysis} pause={analysis.pause} resume={analysis.resume} />
           : undefined}
       >
-        {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
-        {page.name === 'library' && <LibraryPage navigate={setPage} />}
+        {page.name === 'play' && engine && <PlayPage engine={engine} navigate={navigate} />}
+        {page.name === 'library' && <LibraryPage navigate={navigate} />}
         {page.name === 'review' && engine && (
-          <ReviewPage key={page.gameId} gameId={page.gameId} engine={engine} navigate={setPage} />
+          <ReviewPage key={page.gameId} gameId={page.gameId} engine={engine} navigate={navigate} />
         )}
         {page.name === 'account' && <AccountPage />}
         {page.name === 'settings' && <SettingsPage />}

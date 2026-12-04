@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { EngineError, type Engine } from '../engine/engine';
+import { EngineError, NoAnalysisError, type Engine } from '../engine/engine';
 import { engineHeld, onEngineHeldChange } from '../engine/foreground';
 import { getSharedEngine } from '../engine/sharedEngine';
 import { userColor, type ImportedGame } from '../import/pgn';
@@ -11,12 +11,15 @@ import { explainerFor } from './explainerFor';
 import type { GameAnalysis } from './types';
 
 export const BACKGROUND_DEPTH = 12;
+export const SAVE_ERROR = "Couldn't save analyses — storage may be full.";
 
 export interface AnalyzerStatus {
   state: 'idle' | 'running' | 'waiting' | 'paused' | 'done' | 'error';
   /** Games with a complete analysis, out of `total` stored games. */
   done: number;
   total: number;
+  /** Unanalysed games skipped this session because they can't be analysed (unreadable moves, no engine answer). */
+  skipped: number;
   error?: string;
 }
 
@@ -49,7 +52,7 @@ const isAbort = (e: unknown) => (e as { name?: string })?.name === 'AbortError';
  * engine whenever the foreground holds it (aborting the current game, which is redone later).
  */
 export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer {
-  let status: AnalyzerStatus = { state: 'idle', done: 0, total: 0 };
+  let status: AnalyzerStatus = { state: 'idle', done: 0, total: 0, skipped: 0 };
   const listeners = new Set<(s: AnalyzerStatus) => void>();
   let started = false;
   let disposed = false;
@@ -58,14 +61,14 @@ export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer
   let rescan = false;
   let current: AbortController | null = null;
   let stopHeldWatch: (() => void) | null = null;
-  /** Games that failed for a reason other than the engine (e.g. unreadable moves); not retried this session. */
+  /** Games that can't be analysed (unreadable moves, no engine answer); not retried this session. */
   const skipped = new Set<string>();
 
   const set = (patch: Partial<AnalyzerStatus>) => {
     const next: AnalyzerStatus = { ...status, ...patch };
     if (next.state !== 'error') delete next.error;
     if (next.state === status.state && next.done === status.done && next.total === status.total
-        && next.error === status.error) return;
+        && next.skipped === status.skipped && next.error === status.error) return;
     status = next;
     for (const cb of [...listeners]) cb(status);
   };
@@ -94,7 +97,8 @@ export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer
       if (disposed) return;
       const todo = games.filter(g => !analysed.has(g.id) && !skipped.has(g.id));
       let done = games.filter(g => analysed.has(g.id)).length;
-      set({ done, total: games.length });
+      let skippedNow = games.filter(g => !analysed.has(g.id) && skipped.has(g.id)).length;
+      set({ done, total: games.length, skipped: skippedNow });
 
       for (const g of todo) {
         if (rescan) break; // newer imports go first
@@ -109,7 +113,12 @@ export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer
             depth: BACKGROUND_DEPTH, explainer: explainerFor(color), signal: ctrl.signal,
           });
           if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-          await deps.save(a);
+          try {
+            await deps.save(a);
+          } catch {
+            if (!disposed) set({ state: 'error', error: SAVE_ERROR });
+            return;
+          }
           set({ done: ++done });
         } catch (e) {
           if (disposed) return;
@@ -120,8 +129,12 @@ export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer
             else { rescan = true; break; }
             return;
           }
-          if (e instanceof EngineError) { set({ state: 'error', error: e.message }); return; }
+          if (e instanceof EngineError && !(e instanceof NoAnalysisError)) {
+            set({ state: 'error', error: e.message }); // the engine itself failed: stop
+            return;
+          }
           skipped.add(g.id);
+          set({ skipped: ++skippedNow });
         } finally {
           if (current === ctrl) current = null;
         }
