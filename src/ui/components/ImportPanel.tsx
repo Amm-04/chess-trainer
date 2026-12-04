@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { refreshBackgroundAnalysis } from '../../analysis/backgroundAnalyzer';
-import { fetchChessComGames, fetchLichessPgn } from '../../import/fetchers';
-import { importPgnText, splitPgn, type ImportedGame } from '../../import/pgn';
-import { saveGames } from '../../storage/db';
+import { fetchItems, importItems, importSummary, unreadableSummary, type FetchSite, type ImportItem } from '../../import/importGames';
 import { primaryName, type Settings } from '../../storage/settings';
 import { Button } from '../kit/Button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../kit/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../kit/Tabs';
 
-type FetchSite = 'chesscom' | 'lichess';
 type Source = 'paste' | 'file' | 'fetch';
-interface Item { text: string; siteAccuracy?: ImportedGame['siteAccuracy'] }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -31,29 +27,15 @@ export default function ImportPanel({ settings, onImported }: Props) {
   const [errors, setErrors] = useState<string[]>([]);
   const [fetchError, setFetchError] = useState('');
 
-  async function run(items: Item[], source: Source) {
-    let dups = 0;
-    let empty = 0;
-    const errs: string[] = [];
-    const games: ImportedGame[] = [];
-    for (const { text: t, siteAccuracy } of items) {
-      const r = importPgnText(t, source);
-      // importPgnText drops in-batch duplicates silently; count them from the difference.
-      dups += splitPgn(t).length - r.games.length - r.errors.length - r.empty;
-      empty += r.empty;
-      errs.push(...r.errors.map(e => e.error));
-      for (const g of r.games) games.push(siteAccuracy ? { ...g, siteAccuracy } : g);
-    }
-    const saved = await saveGames(games);
-    if (saved.added > 0) refreshBackgroundAnalysis();
-    dups += saved.duplicates;
-    const summary = `Imported ${plural(saved.added, 'game', 'games')} (${plural(dups, 'duplicate', 'duplicates')} skipped)`
-      + (empty > 0 ? `. ${plural(empty, 'empty game', 'empty games')} skipped.` : '');
+  async function run(items: ImportItem[], source: Source) {
+    const outcome = await importItems(items, source);
+    if (outcome.added > 0) refreshBackgroundAnalysis();
+    const summary = importSummary(outcome);
     setMessage(summary);
-    setErrors(errs);
-    if (saved.added > 0) toast.success(summary);
+    setErrors(outcome.errors);
+    if (outcome.added > 0) toast.success(summary);
     else toast(summary);
-    if (errs.length) toast.error(`${plural(errs.length, 'game', 'games')} couldn't be read.`);
+    if (outcome.errors.length) toast.error(unreadableSummary(outcome.errors.length));
     onImported();
   }
 
@@ -98,11 +80,7 @@ export default function ImportPanel({ settings, onImported }: Props) {
               : 'Fetches your 100 most recent games.'}
           </p>
           <Button variant="primary" disabled={busy}
-            onClick={() => guarded(async () => {
-              if (site === 'lichess') return run([{ text: await fetchLichessPgn(name) }], 'fetch');
-              const fetched = await fetchChessComGames(name, settings.chesscomFetch);
-              return run(fetched.map(g => ({ text: g.pgn, siteAccuracy: g.siteAccuracy })), 'fetch');
-            })}>{busy ? 'Fetching…' : 'Fetch'}</Button>
+            onClick={() => guarded(async () => run(await fetchItems(site, name, settings.chesscomFetch), 'fetch'))}>{busy ? 'Fetching…' : 'Fetch'}</Button>
         </TabsContent>
 
         <TabsContent value="paste" className="flex flex-col gap-3">

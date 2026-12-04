@@ -20,6 +20,7 @@ import ExplanationPanel, { isMistake, type LineView } from '../components/Explan
 import MoveList, { LABEL_INFO, LabelIcon } from '../components/MoveList';
 import { useStepSound } from '../../sound/useMoveSounds';
 import { Button } from '../kit/Button';
+import { ReviewSkeleton } from '../shell/PageSkeletons';
 import { cn } from '../kit/cn';
 import { FlipIcon } from '../kit/icons';
 import PlayerBar from '../play/PlayerBar';
@@ -173,12 +174,14 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
     return () => { ctrl.abort(); cancelRef.current = null; };
   }, [run, game, gameId, color, engine, settings.depth]);
 
-  const [opening, setOpening] = useState<Opening | null>(null);
+  // Kept with the game it belongs to, so a new game never shows the previous one's name while loading.
+  const [openingOf, setOpeningOf] = useState<{ gameId: string; opening: Opening | null } | null>(null);
+  const opening = openingOf && openingOf.gameId === game?.id ? openingOf.opening : null;
   useEffect(() => {
     if (!game) return;
     let alive = true;
     loadOpenings()
-      .then(index => { if (alive) setOpening(openingFor(index, game.sanMoves)); })
+      .then(index => { if (alive) setOpeningOf({ gameId: game.id, opening: openingFor(index, game.sanMoves) }); })
       .catch(() => { /* header just shows no opening name */ });
     return () => { alive = false; };
   }, [game]);
@@ -215,7 +218,7 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
     return () => window.removeEventListener('keydown', onKey);
   }, [onAnalysisBoard, lastPly]);
 
-  if (phase === 'loading') return <div className={SOLO}><p className="m-0 text-muted">Loading game…</p></div>;
+  if (phase === 'loading') return <ReviewSkeleton />;
   if (phase === 'notFound' || !game) {
     return (
       <div className={SOLO} role="alert">

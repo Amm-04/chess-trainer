@@ -50,6 +50,20 @@ export interface LineSeries {
   breakGapMs?: number;
 }
 
+/** One point per x (e.g. per day): the mean of the points sharing it. Expects points sorted by x. */
+export function mergeSameX(points: LinePoint[]): LinePoint[] {
+  const out: LinePoint[] = [];
+  let sum = 0, count = 0;
+  points.forEach((p, i) => {
+    sum += p.y; count++;
+    if (i === points.length - 1 || points[i + 1].x !== p.x) {
+      out.push({ x: p.x, y: sum / count });
+      sum = 0; count = 0;
+    }
+  });
+  return out;
+}
+
 /** Mean of each point and the n − 1 before it, from the n-th point on (fewer than n points: none). */
 export function rollingAverage(points: LinePoint[], n: number): LinePoint[] {
   const out: LinePoint[] = [];

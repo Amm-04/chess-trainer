@@ -89,14 +89,19 @@ function moveStats(a: GameAnalysis, side: Color): Pick<GameFacts, 'labels' | 'er
   return { labels, errorsByPhase, motifs, examples };
 }
 
+/** A game against an engine: played here, or the opponent's name looks like one. With the side unknown either player could be the opponent. */
+export function isVsComputer(g: ImportedGame, side: Color | null): boolean {
+  if (g.source === 'play') return true;
+  if (side !== null) return COMPUTER_NAME.test(side === 'w' ? g.black : g.white);
+  return COMPUTER_NAME.test(g.white) || COMPUTER_NAME.test(g.black);
+}
+
 export function gameFacts(
   g: ImportedGame, a: GameAnalysis | undefined, names: UsernameLists, openings: OpeningIndex | null,
 ): GameFacts {
   const side = userColor(g, names);
   const opponent = side === 'w' ? g.black : side === 'b' ? g.white : '';
-  // with the side unknown either player could be the opponent
-  const vsComputer = g.source === 'play'
-    || (side !== null ? COMPUTER_NAME.test(opponent) : COMPUTER_NAME.test(g.white) || COMPUTER_NAME.test(g.black));
+  const vsComputer = isVsComputer(g, side);
   // with no user moves there is nothing to measure (e.g. the opponent resigned before the user's first move)
   const analysed = a?.complete === true && (side === null || a.moves.some(m => m.color === side));
   const facts: GameFacts = {

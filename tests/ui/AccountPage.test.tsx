@@ -94,7 +94,7 @@ describe('AccountPage', () => {
     const openings = await screen.findByRole('region', { name: 'Openings' });
     expect(within(openings).getAllByText('accuracy 1 of 2').length).toBeGreaterThan(0);
     fireEvent.click(within(openings).getByRole('button', { name: /King's Knight Opening/ }));
-    expect(navigate).toHaveBeenCalledWith({ name: 'library', opening: "King's Knight Opening", openingSide: 'w' });
+    expect(navigate).toHaveBeenCalledWith({ name: 'library', opening: "King's Knight Opening", openingSide: 'w', includeComputer: false });
     const mistakes = screen.getByRole('region', { name: 'Mistakes' });
     expect(within(mistakes).getByText(/over 1 analysed game\./)).toBeInTheDocument();
     fireEvent.click(within(mistakes).getByRole('button', { name: 'See example 1: Hangs a piece' }));

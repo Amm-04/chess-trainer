@@ -96,15 +96,17 @@ export default function AccountPage({ navigate, analysis }: Props) {
             </p>
           </div>
           {summary.total === 0 ? (
-            <p className="m-0 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
-              No games match these filters.
-            </p>
+            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
+              <p className="m-0">No games match these filters.</p>
+              <Button size="sm" onClick={() => setFilterState(DEFAULT_FILTER)}>Reset filters</Button>
+            </div>
           ) : (
             <>
               <ResultsPanel summary={summary} facts={facts} />
               <AccuracyChart summary={summary} facts={facts} navigate={navigate} status={analysis}
                 analysisEnabled={settings.backgroundAnalysis} />
-              <OpeningsTable openings={summary.openings} facts={facts} openingsLoaded={openingsLoaded} navigate={navigate} />
+              <OpeningsTable openings={summary.openings} facts={facts} openingsLoaded={openingsLoaded} navigate={navigate}
+                includeComputer={filterState.includeComputer} />
               <MistakesPanel mistakes={summary.mistakes} analysed={summary.analysed} navigate={navigate} status={analysis}
                 analysisEnabled={settings.backgroundAnalysis} />
             </>

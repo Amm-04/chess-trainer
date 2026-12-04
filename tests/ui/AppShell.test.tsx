@@ -35,4 +35,18 @@ describe('AppShell', () => {
     render(<AppShell page={{ name: 'play' }} navigate={() => {}} status={<span>Analysing 3 games</span>}><p>c</p></AppShell>);
     expect(screen.getByText('Analysing 3 games')).toBeInTheDocument();
   });
+
+  test('sets the document title per page', () => {
+    const { rerender } = render(<AppShell page={{ name: 'play' }} navigate={() => {}}><p>c</p></AppShell>);
+    expect(document.title).toBe('Play · Chess Trainer');
+    rerender(<AppShell page={{ name: 'review', gameId: 'g1' }} navigate={() => {}}><p>c</p></AppShell>);
+    expect(document.title).toBe('Review · Chess Trainer');
+  });
+
+  test('the shortcuts button opens the list', () => {
+    const onShortcuts = vi.fn();
+    render(<AppShell page={{ name: 'play' }} navigate={() => {}} onShortcuts={onShortcuts}><p>c</p></AppShell>);
+    fireEvent.click(screen.getByRole('button', { name: /Keyboard shortcuts/ }));
+    expect(onShortcuts).toHaveBeenCalled();
+  });
 });

@@ -8,7 +8,7 @@ import { oneDecimal, percent, plural } from './format';
 
 const SIDES: [Color, string][] = [['w', 'As White'], ['b', 'As Black']];
 
-function Rows({ rows, navigate }: { rows: OpeningRow[]; navigate: (p: Page) => void }) {
+function Rows({ rows, navigate, includeComputer }: { rows: OpeningRow[]; navigate: (p: Page) => void; includeComputer: boolean }) {
   if (!rows.length) return <p className="m-0 text-sm text-muted">No games with a recognised opening on this side.</p>;
   return (
     <div className="overflow-x-auto">
@@ -29,7 +29,7 @@ function Rows({ rows, navigate }: { rows: OpeningRow[]; navigate: (p: Page) => v
             return (
               <tr key={`${r.side}${r.name}`} className="border-t border-line">
                 <td className="py-1.5 pr-3">
-                  <button type="button" data-slot="opening-link" onClick={() => navigate({ name: 'library', opening: r.name, openingSide: r.side })}
+                  <button type="button" data-slot="opening-link" onClick={() => navigate({ name: 'library', opening: r.name, openingSide: r.side, includeComputer })}
                     title="Show these games in the Library"
                     className="cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-fg hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                     <span className="mr-2 text-xs text-subtle">{r.eco}</span>{r.name}
@@ -54,8 +54,10 @@ function Rows({ rows, navigate }: { rows: OpeningRow[]; navigate: (p: Page) => v
   );
 }
 
-export function OpeningsTable({ openings, facts, openingsLoaded, navigate }: {
+export function OpeningsTable({ openings, facts, openingsLoaded, navigate, includeComputer }: {
   openings: OpeningRow[]; facts: GameFacts[]; openingsLoaded: boolean; navigate: (p: Page) => void;
+  /** Account's filter: the Library opened from a row matches it. */
+  includeComputer: boolean;
 }) {
   const mine = facts.filter(f => f.side !== null);
   const unnamed = mine.filter(f => f.opening === null).length;
@@ -77,7 +79,7 @@ export function OpeningsTable({ openings, facts, openingsLoaded, navigate }: {
               {SIDES.map(([s, label]) => <TabsTrigger key={s} value={s}>{label}</TabsTrigger>)}
             </TabsList>
             {SIDES.map(([s]) => (
-              <TabsContent key={s} value={s}><Rows rows={openings.filter(r => r.side === s)} navigate={navigate} /></TabsContent>
+              <TabsContent key={s} value={s}><Rows rows={openings.filter(r => r.side === s)} navigate={navigate} includeComputer={includeComputer} /></TabsContent>
             ))}
           </Tabs>
         )}

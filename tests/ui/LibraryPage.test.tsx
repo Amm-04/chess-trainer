@@ -6,10 +6,16 @@ import { FetchError, fetchChessComGames, fetchLichessPgn } from '../../src/impor
 import { listGames, saveAnalysis, saveGames, store } from '../../src/storage/db';
 import LibraryPage from '../../src/ui/pages/LibraryPage';
 import { importPgnText } from '../../src/import/pgn';
+import { openingFor } from '../../src/openings/lookup';
 
 vi.mock('../../src/storage/db', async orig => {
   const actual = await orig<typeof import('../../src/storage/db')>();
   return { ...actual, listGames: vi.fn(actual.listGames) };
+});
+
+vi.mock('../../src/openings/lookup', async orig => {
+  const actual = await orig<typeof import('../../src/openings/lookup')>();
+  return { ...actual, openingFor: vi.fn(actual.openingFor) };
 });
 
 vi.mock('../../src/import/fetchers', async orig => {
@@ -256,5 +262,34 @@ describe('LibraryPage', () => {
     fireEvent.click(chip);
     await waitFor(() => expect(rowsNow()).toHaveLength(3));
     expect(screen.queryByRole('button', { name: /Clear opening filter/ })).not.toBeInTheDocument();
+  });
+
+  test('from Account, an opening filter leaves out games vs the computer unless Account included them', async () => {
+    setUsernames({ lichess: ['alice_test'] });
+    const vsBot = game('dddddddddddd', 'stockfish_bot', 'alice_test', '0-1', '1. d4 d5 2. c4');
+    await saveGames(importPgnText(`${PGN}
+
+${vsBot}`, 'paste').games);
+    const { unmount } = render(<LibraryPage navigate={vi.fn()} opening="Queen's Gambit" openingSide="b" includeComputer={false} />);
+    const chip = await screen.findByRole('button', { name: /Clear opening filter Queen's Gambit · as Black/ });
+    expect(chip).toHaveTextContent('games vs the computer left out');
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
+    expect(rowsNow()[0]).toHaveTextContent('carol_test');
+    unmount();
+
+    render(<LibraryPage navigate={vi.fn()} opening="Queen's Gambit" openingSide="b" includeComputer />);
+    await screen.findByRole('button', { name: /Clear opening filter/ });
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+  });
+
+  test('opening names are looked up once per game, not again when the list reloads', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await saveGames(importPgnText(PGN, 'paste').games);
+    render(<LibraryPage navigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="opening"]')).toHaveLength(2));
+    vi.mocked(openingFor).mockClear();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Delete game/ })[0]);
+    await waitFor(() => expect(rowsNow()).toHaveLength(1));
+    expect(openingFor).not.toHaveBeenCalled();
   });
 });

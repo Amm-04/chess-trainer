@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { LineChart, rollingAverage, type LineSeries } from '../../../src/ui/charts/LineChart';
+import { LineChart, mergeSameX, rollingAverage, type LineSeries } from '../../../src/ui/charts/LineChart';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -67,5 +67,24 @@ describe('rollingAverage', () => {
     const pts = [10, 20, 30, 40, 50, 60].map((y, i) => ({ x: i, y }));
     expect(rollingAverage(pts, 5)).toEqual([{ x: 4, y: 30 }, { x: 5, y: 40 }]);
     expect(rollingAverage(pts.slice(0, 4), 5)).toEqual([]);
+  });
+});
+
+describe('mergeSameX', () => {
+  test('averages points sharing an x (games on one day) into one, keeping order and dropping ids', () => {
+    const pts = [
+      { x: DAY, y: 40, id: 'a' }, { x: DAY, y: 80, id: 'b' }, { x: DAY, y: 60, id: 'c' },
+      { x: 2 * DAY, y: 50, id: 'd' },
+      { x: 3 * DAY, y: 90, id: 'e' }, { x: 3 * DAY, y: 70, id: 'f' },
+    ];
+    expect(mergeSameX(pts)).toEqual([{ x: DAY, y: 60 }, { x: 2 * DAY, y: 50 }, { x: 3 * DAY, y: 80 }]);
+    expect(mergeSameX([])).toEqual([]);
+  });
+
+  test('rolling the daily means gives one average point per day, so the line cannot zigzag within a day', () => {
+    const pts = [1, 1, 1, 2, 2, 3, 4, 5].map((d, i) => ({ x: d * DAY, y: 10 * (i + 1) }));
+    const avg = rollingAverage(mergeSameX(pts), 5);
+    expect(avg).toEqual([{ x: 5 * DAY, y: (20 + 45 + 60 + 70 + 80) / 5 }]);
+    expect(new Set(avg.map(p => p.x)).size).toBe(avg.length);
   });
 });

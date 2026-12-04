@@ -6,10 +6,21 @@ A browser chess trainer that runs entirely on your device.
 
 ## Features
 
-- **Play Stockfish** at 10 difficulty levels.
-- **Import games** by pasting PGN, uploading a file, or fetching by username (Chess.com / Lichess).
-- **Move-by-move review** with a rating for each move (Best, Good, Inaccuracy, Mistake, Blunder), the best move, and plain-English explanations of what went wrong.
-- **Analysis board** for exploring any position with the engine.
+- **Play Stockfish** at 10 difficulty levels, untimed or on a clock: bullet, blitz, rapid and classical presets
+  (1+0 up to 30+0) or a custom time control, with a low-time warning.
+- **Import games** by fetching your recent games by username (Chess.com / Lichess), pasting PGN, or uploading PGN files.
+- **Library** of your games with search and filters (site, result, time class), each with its opening, result and accuracy.
+- **Move-by-move review** with a rating for each move (Best, Good, Inaccuracy, Mistake, Blunder), the best move,
+  plain-English explanations of what went wrong, and an analysis board for trying other moves.
+- **Background analysis**: imported games are analysed one at a time while the app is open, and it pauses
+  whenever Play or Review needs the engine.
+- **Account analytics**: your Lichess and Chess.com ratings over time, results by colour, time class and
+  opponent rating, accuracy over time, your openings, and the mistakes you make most often. Every figure says
+  how many games it is based on.
+- **Make it yours**: five board themes, four piece sets (cburnett, merida, chessnut, spatial), move sounds with
+  volume and mute, and an option to hide legal-move hints.
+- **First-run welcome** that can import your recent games straight away; press **?** anywhere for the keyboard
+  shortcuts (← / → through moves, F to flip the board).
 
 ## Run locally
 
@@ -34,8 +45,10 @@ Everything runs in your browser. The engine is a WebAssembly build of Stockfish 
 
 ## License and credits
 
-Released under the GPL-3.0 license. Built with:
+Released under the GPL-3.0-or-later license. Built with:
 
 - [Stockfish](https://stockfishchess.org/) (GPL-3.0), the chess engine
 - [chess.js](https://github.com/jhlywa/chess.js) for rules and move generation
 - [react-chessboard](https://github.com/Clariity/react-chessboard) for the board UI
+
+Piece sets, sounds, opening names and libraries are credited, with their licences, in [CREDITS.md](CREDITS.md).

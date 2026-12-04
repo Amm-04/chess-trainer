@@ -2,7 +2,7 @@ import type { Page } from '../../App';
 import type { AnalyzerStatus } from '../../analysis/backgroundAnalyzer';
 import type { GameFacts } from '../../analytics/facts';
 import type { Summary } from '../../analytics/summaries';
-import { LineChart, rollingAverage, SERIES, type LineSeries } from '../charts/LineChart';
+import { LineChart, mergeSameX, rollingAverage, SERIES, type LineSeries } from '../charts/LineChart';
 import { Button } from '../kit/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../kit/Card';
 import { formatDay, oneDecimal, plural, toTime } from './format';
@@ -56,12 +56,13 @@ export function AccuracyChart({ summary, facts, navigate, status, analysisEnable
   const site = facts
     .filter(f => f.side !== null && f.siteAccuracy !== undefined && f.date !== null)
     .sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : a.id < b.id ? -1 : 1));
-  // One dot per game; only our rolling average is a line (several games a day would zigzag otherwise).
+  // One dot per game; only our rolling average is a line. It rolls over daily means, so several games
+  // on one day give one point instead of a zigzag.
   const ourPoints = ours.map(p => ({ x: toTime(p.date), y: p.accuracy, id: p.id }));
-  const average = rollingAverage(ourPoints, AVERAGE_OF);
+  const average = rollingAverage(mergeSameX(ourPoints), AVERAGE_OF);
   const series: LineSeries[] = [];
   if (ourPoints.length) series.push({ name: 'Ours', color: SERIES.primary, points: ourPoints, mark: 'dot' });
-  if (average.length) series.push({ name: `${AVERAGE_OF}-game average`, color: SERIES.primary, points: average, breakGapMs: GAP_MS });
+  if (average.length) series.push({ name: `${AVERAGE_OF}-day average`, color: SERIES.primary, points: average, breakGapMs: GAP_MS });
   if (site.length) {
     series.push({ name: 'Chess.com', color: SERIES.secondary, mark: 'dot', points: site.map(f => ({ x: toTime(f.date!), y: f.siteAccuracy!, id: f.id })) });
   }
@@ -76,6 +77,7 @@ export function AccuracyChart({ summary, facts, navigate, status, analysisEnable
         <CardDescription>
           Your accuracy per game from our engine analysis, from {plural(withAcc.length, 'analysed game')}
           {site.length > 0 && <>; Chess.com's own figure from {plural(site.length, 'game')} it reviewed</>}.
+          {average.length > 0 && <> The line averages your last {AVERAGE_OF} days played (each day's games averaged first).</>}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

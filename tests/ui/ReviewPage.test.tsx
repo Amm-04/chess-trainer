@@ -10,9 +10,15 @@ import { engineHeld } from '../../src/engine/foreground';
 import type { AnalyseOptions, Engine } from '../../src/engine/engine';
 import type { ImportedGame } from '../../src/import/pgn';
 import { getAnalysis, saveAnalysis, saveGames, store } from '../../src/storage/db';
+import { loadOpenings } from '../../src/openings/lookup';
 import ReviewPage from '../../src/ui/pages/ReviewPage';
 import { FakeEngine } from '../fixtures/fakeEngine';
 import { SCHOLAR, scholarFixture } from '../fixtures/scholar';
+
+vi.mock('../../src/openings/lookup', async orig => {
+  const actual = await orig<typeof import('../../src/openings/lookup')>();
+  return { ...actual, loadOpenings: vi.fn(actual.loadOpenings) };
+});
 
 // Drag and drop is impractical in jsdom: a stand-in Board exposes what it was asked to draw.
 vi.mock('../../src/ui/components/Board', () => ({
@@ -374,5 +380,23 @@ describe('ReviewPage', () => {
     render(<ReviewPage gameId="g" ply={6} engine={new ControlledEngine(new Map())} navigate={vi.fn()} />);
     await waitFor(() => expect(board()).toHaveAttribute('data-fen', scholarFixture().fens[6]));
     expect(screen.getByRole('button', { name: 'Nf6??' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  test("changing game never shows the previous game's opening", async () => {
+    setUsername('alice_test');
+    await saveGames([{ ...GAME, id: 'h', black: 'carol_test', sanMoves: ['d4', 'd5', 'c4'] }]);
+    const engine = new ControlledEngine(new Map());
+    engine.limit = 0; // analysis never finishes; only the header matters here
+    const { rerender } = render(<ReviewPage gameId="g" engine={engine} navigate={vi.fn()} />);
+    const first = await waitFor(() => {
+      const el = document.querySelector('[data-slot="opening"]');
+      expect(el).not.toBeNull();
+      return el!.textContent;
+    });
+    vi.mocked(loadOpenings).mockReturnValueOnce(new Promise(() => {})); // the next game's names never arrive
+    rerender(<ReviewPage gameId="h" engine={engine} navigate={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'alice_test vs carol_test' });
+    expect(first).not.toBe('');
+    expect(document.querySelector('[data-slot="opening"]')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { timeClassOf, type TimeClass } from '../../chess/timeControl';
+import { isVsComputer } from '../../analytics/facts';
 import { endReason, userColor, type EndReason, type ImportedGame } from '../../import/pgn';
 import { loadOpenings, openingFor, type OpeningIndex } from '../../openings/lookup';
 import { deleteGame, getAnalysis, listGames } from '../../storage/db';
@@ -67,11 +68,26 @@ function Filter({ label, value, onChange, options, className }: {
   );
 }
 
+/** Opening names by game id, per opening index: a game's moves never change, so each is looked up once. */
+const nameCache = new WeakMap<OpeningIndex, Map<string, string | null>>();
+function cachedOpeningName(index: OpeningIndex, g: ImportedGame): string | null {
+  let names = nameCache.get(index);
+  if (!names) nameCache.set(index, names = new Map());
+  let name = names.get(g.id);
+  if (name === undefined) {
+    name = openingFor(index, g.sanMoves)?.name ?? null;
+    names.set(g.id, name);
+  }
+  return name;
+}
+
 /** The opening family, grouped as Account's openings report does: the name up to the first ':'. */
 const familyOf = (name: string) => name.split(':')[0].trim();
 
-export default function LibraryPage({ navigate, opening, openingSide }: {
+export default function LibraryPage({ navigate, opening, openingSide, includeComputer = true }: {
   navigate: (p: Page) => void; opening?: string; openingSide?: Color;
+  /** With an opening filter from Account: false leaves out games vs the computer, as Account did. */
+  includeComputer?: boolean;
 }) {
   const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
@@ -85,6 +101,7 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
   // the side the user played comes with the opening (Account's rows are per side); cleared together
   const [openingFilter, setOpeningFilter] = useState(opening);
   const sideFilter = openingFilter !== undefined ? openingSide : undefined;
+  const hideComputer = openingFilter !== undefined && !includeComputer;
   const [openings, setOpenings] = useState<OpeningIndex | null>(null);
   const [openingsFailed, setOpeningsFailed] = useState(false);
 
@@ -97,9 +114,10 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
 
   const openingNames = useMemo(() => {
     const names: Record<string, string> = {};
-    if (openings) for (const g of games) {
-      const o = openingFor(openings, g.sanMoves);
-      if (o) names[g.id] = o.name;
+    if (!openings) return names;
+    for (const g of games) {
+      const name = cachedOpeningName(openings, g);
+      if (name) names[g.id] = name;
     }
     return names;
   }, [openings, games]);
@@ -140,15 +158,22 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
       if (classFilter !== 'all' && timeClassOf(g.timeControl) !== classFilter) return false;
       if (openingFilter !== undefined && familyOf(openingNames[g.id] ?? '') !== openingFilter) return false;
       if (sideFilter !== undefined && c !== sideFilter) return false;
+      if (hideComputer && isVsComputer(g, c)) return false;
       return !q || g.white.toLowerCase().includes(q) || g.black.toLowerCase().includes(q);
     });
-  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter, openingFilter, sideFilter, openingNames]);
+  }, [games, settings.usernames, query, siteFilter, resultFilter, classFilter, openingFilter, sideFilter, hideComputer, openingNames]);
 
   // opening names load in their own chunk; until then an opening filter can't be applied
-  const chipText = `${openingFilter}${sideFilter ? ` · as ${sideFilter === 'w' ? 'White' : 'Black'}` : ''}`;
+  const chipText = `${openingFilter}${sideFilter ? ` · as ${sideFilter === 'w' ? 'White' : 'Black'}` : ''}`
+    + (hideComputer ? ' · games vs the computer left out' : '');
   const waitingForOpenings = openingFilter !== undefined && openings === null && !openingsFailed;
   const noNames = !settings.usernames.chesscom.length && !settings.usernames.lichess.length;
   const openImport = () => setImportOpen(true);
+  const filtered = query.trim() !== '' || siteFilter !== 'all' || resultFilter !== 'all' || classFilter !== 'all'
+    || openingFilter !== undefined;
+  const clearFilters = () => {
+    setQuery(''); setSiteFilter('all'); setResultFilter('all'); setClassFilter('all'); setOpeningFilter(undefined);
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 md:px-6">
@@ -214,9 +239,10 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
       )}
 
       {games.length > 0 && rows.length === 0 && !waitingForOpenings && (
-        <p className="m-0 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
-          No games match these filters
-        </p>
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
+          <p className="m-0">No games match these filters</p>
+          {filtered && <Button size="sm" onClick={clearFilters}>Clear filters</Button>}
+        </div>
       )}
 
       <ul aria-label="Games" className="m-0 flex list-none flex-col gap-2 p-0">
@@ -231,6 +257,7 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
           const opening = openingNames[g.id];
           const siteAcc = c ? g.siteAccuracy?.[c === 'w' ? 'white' : 'black'] : undefined;
           const acc = accuracy[g.id] ?? (siteAcc !== undefined ? Math.round(siteAcc) : undefined);
+          const accText = acc === undefined ? '' : `${accuracy[g.id] === undefined ? 'Chess.com accuracy' : 'Accuracy'} ${acc}%`;
           return (
             <li key={g.id}
               className="flex items-stretch rounded-lg border border-line bg-surface transition-colors hover:border-line-strong hover:bg-raised">
@@ -245,16 +272,15 @@ export default function LibraryPage({ navigate, opening, openingSide }: {
                     <span>{c ? (c === 'w' ? 'White' : 'Black') : '—'}</span>
                     <span>{SITE_LABEL[g.site]}</span>
                     {reason && <span>{reason}</span>}
-                    {opening && <span data-slot="opening" className="truncate text-subtle">{opening}</span>}
+                    {opening && <span data-slot="opening" className="max-w-full truncate text-subtle">{opening}</span>}
+                    {/* below 640 px the accuracy and date join this wrapping line instead of squeezing the name */}
+                    {accText && <span className="tabular-nums sm:hidden">{accText}</span>}
+                    <span className="tabular-nums sm:hidden">{formatDate(g.date)}</span>
                   </span>
                 </span>
                 {tc !== 'unknown' && <Badge className="hidden sm:inline-flex">{CLASS_LABEL[tc]}</Badge>}
-                {acc !== undefined && (
-                  <span className="shrink-0 text-xs text-muted tabular-nums">
-                    {accuracy[g.id] === undefined ? 'Chess.com accuracy' : 'Accuracy'} {acc}%
-                  </span>
-                )}
-                <span className="shrink-0 text-xs text-muted tabular-nums">{formatDate(g.date)}</span>
+                {accText && <span className="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">{accText}</span>}
+                <span className="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">{formatDate(g.date)}</span>
               </button>
               <div className="flex items-center pr-2">
                 <Button variant="ghost" size="sm" aria-label={`Delete game ${g.white} vs ${g.black}`} onClick={() => void remove(g)}>

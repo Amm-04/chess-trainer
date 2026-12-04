@@ -114,7 +114,8 @@
     transition: background 0.12s, border-color 0.12s;
   }
   button:where(:not([data-slot])):hover:not(:disabled) { background: var(--color-overlay); border-color: var(--color-line-strong); }
-  button:focus-visible, select:focus-visible, input:focus-visible {
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible,
+  a:focus-visible, summary:focus-visible, [tabindex]:not([tabindex='-1']):focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px;
   }
   button:where(:not([data-slot])):disabled { opacity: 0.45; cursor: not-allowed; }
@@ -215,4 +216,14 @@
   /* Preflight resets these; the legacy pages relied on browser defaults. */
   :where(.layout, .library, .panel) p { margin: 0.75em 0; }
   .import-errors { list-style: disc; }
+}
+
+/* Reduced motion: page/dialog animations, pulses and transitions all stop. */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
