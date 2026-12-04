@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import type { Engine } from '../../engine/engine';
@@ -39,6 +39,8 @@ interface Props { engine: Engine; navigate: (page: Page) => void }
 
 export default function PlayPage({ engine, navigate }: Props) {
   const game = usePlayGame(engine);
+  // game.history is a fresh array each render; the FEN changes exactly when the position does.
+  const lastMove = useMemo(() => lastMoveOf(game.history), [game.fen]);
   const [color, setColor] = useState<ColorChoice>('w');
   const [level, setLevel] = useState<LevelNumber>(1);
   const [flipped, setFlipped] = useState(false);
@@ -80,7 +82,7 @@ export default function PlayPage({ engine, navigate }: Props) {
           orientation={orientation}
           onMove={(f, t, p) => game.userMove(f, t, p)}
           draggable={started && !over && !game.thinking}
-          lastMove={lastMoveOf(game.history)}
+          lastMove={lastMove}
         />
       </section>
 
