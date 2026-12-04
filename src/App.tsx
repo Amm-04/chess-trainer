@@ -1,22 +1,20 @@
 import { useEffect, useState } from 'react';
+import { Toaster } from 'sonner';
 import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
+import AccountPage from './ui/pages/AccountPage';
 import LibraryPage from './ui/pages/LibraryPage';
 import PlayPage from './ui/pages/PlayPage';
 import ReviewPage from './ui/pages/ReviewPage';
 import SettingsPage from './ui/pages/SettingsPage';
+import AppShell from './ui/shell/AppShell';
 
 export type Page =
   | { name: 'play' }
   | { name: 'library' }
   | { name: 'review'; gameId: string }
+  | { name: 'account' }
   | { name: 'settings' };
-
-const NAV: { page: Page; label: string }[] = [
-  { page: { name: 'play' }, label: 'Play' },
-  { page: { name: 'library' }, label: 'Library' },
-  { page: { name: 'settings' }, label: 'Settings' },
-];
 
 export default function App() {
   const [page, setPage] = useState<Page>({ name: 'play' });
@@ -27,27 +25,30 @@ export default function App() {
   }, [page.name]);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <span className="brand">Chess Trainer</span>
-        <nav aria-label="Main">
-          {NAV.map(n => (
-            <button key={n.page.name} type="button" className="navlink"
-              aria-current={page.name === n.page.name ? 'page' : undefined}
-              onClick={() => setPage(n.page)}>
-              {n.label}
-            </button>
-          ))}
-        </nav>
-      </header>
-      <main>
+    <>
+      <AppShell page={page} navigate={setPage}>
         {page.name === 'play' && engine && <PlayPage engine={engine} navigate={setPage} />}
         {page.name === 'library' && <LibraryPage navigate={setPage} />}
         {page.name === 'review' && engine && (
           <ReviewPage key={page.gameId} gameId={page.gameId} engine={engine} navigate={setPage} />
         )}
+        {page.name === 'account' && <AccountPage />}
         {page.name === 'settings' && <SettingsPage />}
-      </main>
-    </div>
+      </AppShell>
+      <Toaster
+        theme="dark"
+        position="bottom-right"
+        mobileOffset={{ bottom: 88 }}
+        toastOptions={{
+          style: {
+            background: 'var(--color-raised)',
+            border: '1px solid var(--color-line-strong)',
+            color: 'var(--color-fg)',
+            borderRadius: 'var(--radius-md)',
+            fontFamily: 'var(--font-sans)',
+          },
+        }}
+      />
+    </>
   );
 }
