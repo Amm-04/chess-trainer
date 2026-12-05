@@ -3,9 +3,12 @@ export type PieceSetId = 'cburnett' | 'merida' | 'chessnut' | 'spatial';
 /** [0] is the primary name. */
 export interface UsernameLists { chesscom: string[]; lichess: string[] }
 
+/** The analysis depths Settings offers. */
+export const DEPTH_OPTIONS = [12, 16, 20] as const;
+
 export interface Settings {
   usernames: UsernameLists;
-  depth: 12 | 16 | 20;
+  depth: (typeof DEPTH_OPTIONS)[number];
   showBothSides: boolean;
   boardTheme: BoardThemeId;
   pieceSet: PieceSetId;

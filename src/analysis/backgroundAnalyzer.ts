@@ -8,9 +8,9 @@ import { useSettings } from '../storage/SettingsContext';
 import { loadSettings, type UsernameLists } from '../storage/settings';
 import { analyzeGame } from './analyzeGame';
 import { explainerFor } from './explainerFor';
-import type { GameAnalysis } from './types';
+import { BACKGROUND_DEPTH, type GameAnalysis } from './types';
 
-export const BACKGROUND_DEPTH = 12;
+export { BACKGROUND_DEPTH };
 export const SAVE_ERROR = "Couldn't save analyses — storage may be full.";
 
 export interface AnalyzerStatus {
