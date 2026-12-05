@@ -145,7 +145,7 @@ export default function PlayPage({ engine, navigate }: Props) {
     <div className="mx-auto grid w-full max-w-[1320px] gap-5 md:gap-6 md:p-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:gap-8">
       <section
         aria-label="Chess board"
-        className="mx-auto w-full md:max-w-[calc(100dvh-9rem)] lg:mx-0 lg:justify-self-end"
+        className="mx-auto w-full md:max-w-[min(34rem,calc(100dvh-10rem))] lg:mx-0 lg:justify-self-end"
       >
         {bar(topColor, 'top')}
         <div className="[&_.board]:max-w-none [&_.board]:rounded-none">
@@ -153,7 +153,8 @@ export default function PlayPage({ engine, navigate }: Props) {
             fen={game.fen}
             orientation={orientation}
             onMove={(f, t, p) => game.userMove(f, t, p)}
-            draggable={playing && !game.thinking}
+            draggable={playing}
+            playerColor={game.userColor === 'w' ? 'white' : 'black'}
             lastMove={game.lastMove}
           />
         </div>

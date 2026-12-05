@@ -40,6 +40,21 @@ function setLevel10() {
 }
 
 describe('PlayPage', () => {
+  test('the − and + buttons step the level and stop at 1 and 10', () => {
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
+    const slider = () => screen.getByRole('slider', { name: 'Level' });
+    const lower = screen.getByRole('button', { name: 'Lower level' });
+    const raise = screen.getByRole('button', { name: 'Raise level' });
+    expect(lower).toBeDisabled();
+    fireEvent.click(raise);
+    fireEvent.click(raise);
+    expect(slider()).toHaveAttribute('aria-valuenow', '3');
+    fireEvent.click(lower);
+    expect(slider()).toHaveAttribute('aria-valuenow', '2');
+    setLevel10();
+    expect(raise).toBeDisabled();
+  });
+
   test('shows board and level control, and offers review after checkmate', async () => {
     const navigate = vi.fn();
     render(<PlayPage engine={() => new ScriptedEngine(['e7e5', 'd8h4'])} navigate={navigate} />);

@@ -3,9 +3,9 @@ import { useSettings } from '../storage/SettingsContext';
 
 export type SoundName =
   | 'move' | 'capture' | 'castle' | 'check' | 'promote'
-  | 'start' | 'end' | 'checkmate' | 'illegal' | 'lowtime';
+  | 'start' | 'end' | 'checkmate' | 'lowtime';
 
-const NAMES: SoundName[] = ['move', 'capture', 'castle', 'check', 'promote', 'start', 'end', 'checkmate', 'illegal', 'lowtime'];
+const NAMES: SoundName[] = ['move', 'capture', 'castle', 'check', 'promote', 'start', 'end', 'checkmate', 'lowtime'];
 
 /** Cue for a chess.js verbose move: mate > check > promotion > castling > capture > plain move. */
 export function soundForMove(m: { san: string; flags: string }): SoundName {
@@ -26,7 +26,6 @@ export function soundForSan(san: string): SoundName {
 
 let volume = 1;
 let muted = false;
-let cache: Partial<Record<SoundName, HTMLAudioElement>> | null = null;
 
 export function configureSound(o: { volume: number; muted: boolean }): void {
   volume = Math.min(1, Math.max(0, o.volume));
@@ -34,51 +33,78 @@ export function configureSound(o: { volume: number; muted: boolean }): void {
   if (!muted && volume > 0) load(); // preload so the first cue isn't late or dropped
 }
 
-function load(): Partial<Record<SoundName, HTMLAudioElement>> {
-  if (cache) return cache;
-  cache = {};
-  if (typeof Audio === 'undefined') return cache;
+/*
+ * Web Audio when available: decoded buffers start within a frame, which is what makes a
+ * move sound land with the piece. HTMLAudio (slower to start) is the fallback.
+ */
+let ctx: AudioContext | null = null;
+let buffers: Partial<Record<SoundName, AudioBuffer>> = {};
+let elements: Partial<Record<SoundName, HTMLAudioElement>> | null = null;
+let loaded = false;
+
+function audioContext(): AudioContext | null {
+  if (ctx) return ctx;
+  const AC = typeof window !== 'undefined'
+    ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
+    : undefined;
+  if (!AC) return null;
+  try { ctx = new AC(); } catch { ctx = null; }
+  return ctx;
+}
+
+function load(): void {
+  if (loaded) return;
+  loaded = true;
   const base = `${import.meta.env.BASE_URL}sounds/`;
-  for (const n of NAMES) {
-    const a = new Audio(`${base}${n}.mp3`);
-    a.preload = 'auto';
-    cache[n] = a;
+  const ac = audioContext();
+  if (ac && typeof fetch === 'function') {
+    for (const n of NAMES) {
+      void fetch(`${base}${n}.mp3`)
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then(b => ac.decodeAudioData(b))
+        .then(buf => { buffers[n] = buf; })
+        .catch(() => {});
+    }
   }
-  return cache;
-}
-
-const FADE_SECONDS = 0.5;
-const FADE_TICK_MS = 40;
-
-/** Volume with a linear fade-out over the last FADE_SECONDS of a clip. */
-export function fadedVolume(volume: number, currentTime: number, duration: number): number {
-  if (!Number.isFinite(duration) || duration <= 0) return volume;
-  const left = Math.max(0, duration - currentTime);
-  return volume * Math.min(1, left / FADE_SECONDS);
-}
-
-/** Hides the abrupt end of a truncated clip by ramping the element's volume down. */
-function fadeOut(a: HTMLAudioElement, volume: number): void {
-  const id = setInterval(() => {
-    a.volume = Math.min(volume, Math.max(0, fadedVolume(volume, a.currentTime, a.duration)));
-    if (a.ended || a.paused) clearInterval(id);
-  }, FADE_TICK_MS);
-  a.addEventListener('ended', () => clearInterval(id), { once: true });
+  if (typeof Audio !== 'undefined') {
+    elements = {};
+    for (const n of NAMES) {
+      const a = new Audio(`${base}${n}.mp3`);
+      a.preload = 'auto';
+      elements[n] = a;
+    }
+  }
 }
 
 /** Plays a cue; no-op when muted, silent, or audio is unavailable. Overlapping calls overlap. */
 export function playSound(name: SoundName): void {
   if (muted || volume <= 0) return;
   try {
-    const src = load()[name];
-    if (!src) return;
-    const a = src.cloneNode() as HTMLAudioElement;
+    load();
+    const buf = buffers[name];
+    if (ctx && buf) {
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain).connect(ctx.destination);
+      src.start();
+      return;
+    }
+    const el = elements?.[name];
+    if (!el) return;
+    const a = el.cloneNode() as HTMLAudioElement;
     a.volume = volume;
-    if (name === 'checkmate') fadeOut(a, volume); // the clip is truncated, so fade its tail
     void Promise.resolve(a.play()).catch(() => {}); // autoplay policy / unsupported media
   } catch {
     // audio unavailable
   }
+}
+
+/** Test hook: forget loaded audio so a test starts clean. */
+export function resetSoundForTests(): void {
+  ctx = null; buffers = {}; elements = null; loaded = false;
 }
 
 /** Keeps the sound module in step with the saved settings. Mount once, in App. */
