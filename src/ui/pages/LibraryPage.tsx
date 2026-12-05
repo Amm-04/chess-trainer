@@ -3,9 +3,10 @@ import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { timeClassOf, type TimeClass } from '../../chess/timeControl';
 import { isVsComputer } from '../../analytics/facts';
+import { RELOAD_INTERVAL_MS, useThrottledReload } from '../../analytics/useAccountData';
 import { endReason, userColor, type EndReason, type ImportedGame } from '../../import/pgn';
 import { loadOpenings, openingFor, type OpeningIndex } from '../../openings/lookup';
-import { deleteGame, getAnalysis, listGames } from '../../storage/db';
+import { deleteGame, getBestAnalyses, listGames } from '../../storage/db';
 import { useSettings } from '../../storage/SettingsContext';
 import ImportPanel from '../components/ImportPanel';
 import { Badge } from '../kit/Badge';
@@ -84,10 +85,15 @@ function cachedOpeningName(index: OpeningIndex, g: ImportedGame): string | null 
 /** The opening family, grouped as Account's openings report does: the name up to the first ':'. */
 const familyOf = (name: string) => name.split(':')[0].trim();
 
-export default function LibraryPage({ navigate, opening, openingSide, includeComputer = true }: {
+export default function LibraryPage({
+  navigate, opening, openingSide, includeComputer = true, analysisDone = 0, reloadThrottleMs = RELOAD_INTERVAL_MS,
+}: {
   navigate: (p: Page) => void; opening?: string; openingSide?: Color;
   /** With an opening filter from Account: false leaves out games vs the computer, as Account did. */
   includeComputer?: boolean;
+  /** The background analyzer's done count: the list reloads (throttled) when it changes. */
+  analysisDone?: number;
+  reloadThrottleMs?: number;
 }) {
   const [settings] = useSettings();
   const [games, setGames] = useState<ImportedGame[]>([]);
@@ -123,25 +129,29 @@ export default function LibraryPage({ navigate, opening, openingSide, includeCom
   }, [openings, games]);
 
   const latest = useRef(0);
+  const [reloadTick, setReloadTick] = useState(0);
+  const lastLoad = useThrottledReload(analysisDone, reloadThrottleMs, setReloadTick);
   const refresh = useCallback(async () => {
     const req = ++latest.current;
-    const list = await listGames();
+    lastLoad.current = Date.now();
+    // the best stored analysis at any depth, e.g. a background depth-12 one
+    const [list, best] = await Promise.all([listGames(), getBestAnalyses()]);
     const acc: Record<string, number> = {};
-    await Promise.all(list.map(async g => {
+    for (const g of list) {
       const c = userColor(g, settings.usernames);
-      const a = c ? await getAnalysis(g.id, settings.depth) : undefined;
+      const a = best.get(g.id);
       if (a && c && a.complete) acc[g.id] = Math.round(a.accuracy[c]);
-    }));
+    }
     if (req !== latest.current) return; // superseded by a newer refresh, or unmounted
     setGames(list);
     setAccuracy(acc);
     setLoaded(true);
-  }, [settings]);
+  }, [settings.usernames, lastLoad]);
 
   useEffect(() => {
     void refresh();
     return () => { latest.current++; };
-  }, [refresh]);
+  }, [refresh, reloadTick]);
 
   async function remove(g: ImportedGame) {
     if (!window.confirm('Delete this game?')) return;

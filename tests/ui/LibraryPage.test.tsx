@@ -250,6 +250,36 @@ describe('LibraryPage', () => {
     expect(own).not.toHaveTextContent('Chess.com accuracy');
   });
 
+  test('shows our accuracy from a background (depth-12) analysis while Settings is at depth 16', async () => {
+    setUsernames({ lichess: ['alice_test'] });
+    await saveGames(importPgnText(PGN, 'paste').games);
+    await saveAnalysis({ gameId: 'lichess:aaaaaaaa', depth: 12, version: 3, complete: true, moves: [],
+      accuracy: { w: 77.4, b: 50 }, counts: {} } as unknown as Parameters<typeof saveAnalysis>[0]);
+    await saveAnalysis({ gameId: 'lichess:bbbbbbbbb', depth: 12, version: 3, complete: false, moves: [],
+      accuracy: { w: 10, b: 66 }, counts: {} } as unknown as Parameters<typeof saveAnalysis>[0]);
+    render(<LibraryPage navigate={vi.fn()} />);
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    const won = rowsNow().find(r => r.textContent?.includes('bob_test'))!;
+    const partial = rowsNow().find(r => r.textContent?.includes('carol_test'))!;
+    await waitFor(() => expect(won).toHaveTextContent('Accuracy 77%'));
+    expect(partial).not.toHaveTextContent('Accuracy'); // partial analyses don't count
+  });
+
+  test('reloads when the analyzer finishes more games, at most once per throttle interval', async () => {
+    setUsernames({ lichess: ['alice_test'] });
+    await saveGames(importPgnText(PGN, 'paste').games);
+    const { rerender } = render(<LibraryPage navigate={vi.fn()} analysisDone={0} reloadThrottleMs={300} />);
+    await waitFor(() => expect(rowsNow()).toHaveLength(2));
+    const loads = vi.mocked(listGames).mock.calls.length;
+    await saveAnalysis({ gameId: 'lichess:aaaaaaaa', depth: 12, version: 3, complete: true, moves: [],
+      accuracy: { w: 81, b: 50 }, counts: {} } as unknown as Parameters<typeof saveAnalysis>[0]);
+    rerender(<LibraryPage navigate={vi.fn()} analysisDone={1} reloadThrottleMs={300} />);
+    rerender(<LibraryPage navigate={vi.fn()} analysisDone={2} reloadThrottleMs={300} />);
+    await waitFor(() => expect(screen.getAllByText('Accuracy 81%').length).toBeGreaterThan(0));
+    await new Promise(r => setTimeout(r, 400));
+    expect(vi.mocked(listGames).mock.calls.length).toBe(loads + 1);
+  });
+
   test('an opening filter from Account shows that family on that side, with a chip that clears it', async () => {
     setUsernames({ lichess: ['alice_test'] });
     const asWhite = game('cccccccccc', 'alice_test', 'dan_test', '1-0', '1. d4 d5 2. c4');

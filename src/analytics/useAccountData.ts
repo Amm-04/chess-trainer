@@ -26,6 +26,24 @@ export interface AccountData {
 export const RELOAD_INTERVAL_MS = 5000;
 
 /**
+ * Calls `bump` after `reloadKey` changes, at most once per `throttleMs`: a pending reload waits until
+ * throttleMs after the last load started. Set the returned ref to Date.now() when a load starts.
+ */
+export function useThrottledReload(
+  reloadKey: unknown, throttleMs: number, bump: (f: (n: number) => number) => void,
+): { current: number } {
+  const lastLoad = useRef(0);
+  const prevKey = useRef(reloadKey);
+  useEffect(() => {
+    if (Object.is(prevKey.current, reloadKey)) return;
+    prevKey.current = reloadKey;
+    const t = setTimeout(() => bump(n => n + 1), Math.max(0, lastLoad.current + throttleMs - Date.now()));
+    return () => clearTimeout(t);
+  }, [reloadKey, throttleMs, bump]);
+  return lastLoad;
+}
+
+/**
  * Facts for every stored game and the summary of those passing `filter`. Reloads when the usernames
  * change, and after `reloadKey` changes (e.g. the analyzer's done count), at most once per `throttleMs`.
  */
@@ -35,16 +53,7 @@ export function useAccountData(filter: Filter, reloadKey: unknown = 0, throttleM
   const [loaded, setLoaded] = useState<{ all: GameFacts[]; timeControls: Map<string, string | undefined>; openings: boolean } | null>(null);
   const [error, setError] = useState(false);
   const [tick, setTick] = useState(0);
-  const lastLoad = useRef(0);
-  const prevKey = useRef(reloadKey);
-
-  // Throttled: a pending reload waits until throttleMs after the last load started.
-  useEffect(() => {
-    if (Object.is(prevKey.current, reloadKey)) return;
-    prevKey.current = reloadKey;
-    const t = setTimeout(() => setTick(n => n + 1), Math.max(0, lastLoad.current + throttleMs - Date.now()));
-    return () => clearTimeout(t);
-  }, [reloadKey, throttleMs]);
+  const lastLoad = useThrottledReload(reloadKey, throttleMs, setTick);
 
   useEffect(() => {
     let alive = true;

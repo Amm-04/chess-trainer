@@ -65,7 +65,8 @@ export default function App() {
         {page.name === 'library' && (
           <Suspense fallback={<LibrarySkeleton />}>
             <LibraryPage key={`${page.opening ?? ''}:${page.openingSide ?? ''}:${page.includeComputer ?? ''}`} navigate={navigate}
-              opening={page.opening} openingSide={page.openingSide} includeComputer={page.includeComputer} />
+              opening={page.opening} openingSide={page.openingSide} includeComputer={page.includeComputer}
+              analysisDone={analysis.done} />
           </Suspense>
         )}
         {page.name === 'review' && engine && (
