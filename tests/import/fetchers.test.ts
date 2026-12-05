@@ -114,6 +114,20 @@ describe('fetchChessComGames', () => {
     expect(games).toHaveLength(2);
     expect(requested).toHaveLength(4); // archives list + 3 months
   });
+  test('fetches only archive URLs on api.chess.com/pub, skipping any other', async () => {
+    const requested: string[] = [];
+    const good = 'https://api.chess.com/pub/player/x/games/2026/11';
+    const f = (async (url: string) => {
+      requested.push(url);
+      if (url.endsWith('/games/archives')) {
+        return res(200, { archives: [good, 'https://evil.example/pub/2026/12', 'http://api.chess.com/pub/x', 42] });
+      }
+      return res(200, { games: [g('n1')] });
+    }) as unknown as typeof fetch;
+    const games = await fetchChessComGames('x', { months: 3, maxGames: 50 }, f);
+    expect(games).toHaveLength(1);
+    expect(requested.slice(1)).toEqual([good]);
+  });
   test('404 on archives → not-found', async () => {
     await expect(fetchChessComGames('Nobody', opts, status(404))).rejects.toMatchObject({
       kind: 'not-found', message: 'No Chess.com user named "Nobody".',

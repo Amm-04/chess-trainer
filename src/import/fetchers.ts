@@ -67,14 +67,19 @@ function siteAccuracyOf(a: ChessComGame['accuracies']): FetchedGame['siteAccurac
   return ok(a?.white) && ok(a?.black) ? { white: a.white, black: a.black } : undefined;
 }
 
+const CHESSCOM_API = 'https://api.chess.com/pub/';
+
 /** Newest-first standard-chess games from the user's most recent `months` archives, at most `maxGames`. */
 export async function fetchChessComGames(
   username: string, o: { months: number; maxGames: number }, fetchFn: FetchFn = fetch,
 ): Promise<FetchedGame[]> {
   const u = cleanName(username);
   const base = `https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`;
-  const list = await readJson<{ archives?: string[] }>(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
-  const archives = (list.archives ?? []).slice(-Math.max(1, o.months)).reverse();
+  const list = await readJson<{ archives?: unknown[] }>(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
+  // the list comes from the network: never follow a URL off Chess.com's public API
+  const archives = (Array.isArray(list.archives) ? list.archives : [])
+    .filter((a): a is string => typeof a === 'string' && a.startsWith(CHESSCOM_API))
+    .slice(-Math.max(1, o.months)).reverse();
   const out: FetchedGame[] = [];
   for (const archiveUrl of archives) {
     if (out.length >= o.maxGames) break;
