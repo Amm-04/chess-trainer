@@ -1,5 +1,6 @@
 export type BoardThemeId = 'green' | 'brown' | 'blue' | 'slate' | 'purple';
 export type PieceSetId = 'cburnett' | 'merida' | 'chessnut' | 'spatial';
+export type SoundSetId = 'wood' | 'click' | 'lichess';
 /** [0] is the primary name. */
 export interface UsernameLists { chesscom: string[]; lichess: string[] }
 
@@ -15,6 +16,7 @@ export interface Settings {
   showLegalMoves: boolean;
   volume: number;
   muted: boolean;
+  soundSet: SoundSetId;
   chesscomFetch: { months: number; maxGames: number };
   backgroundAnalysis: boolean;
   onboarded: boolean;
@@ -23,6 +25,7 @@ export interface Settings {
 const KEY = 'chess-trainer:settings';
 const THEMES: BoardThemeId[] = ['green', 'brown', 'blue', 'slate', 'purple'];
 const PIECE_SETS: PieceSetId[] = ['cburnett', 'merida', 'chessnut', 'spatial'];
+const SOUND_SETS: SoundSetId[] = ['wood', 'click', 'lichess'];
 
 export function defaultSettings(): Settings {
   return {
@@ -34,6 +37,7 @@ export function defaultSettings(): Settings {
     showLegalMoves: true,
     volume: 0.7,
     muted: false,
+    soundSet: 'wood',
     chesscomFetch: { months: 3, maxGames: 200 },
     backgroundAnalysis: true,
     onboarded: false,
@@ -84,6 +88,7 @@ export function loadSettings(): Settings {
       showLegalMoves: bool(p.showLegalMoves, d.showLegalMoves),
       volume: inRange(p.volume, 0, 1) ? p.volume : d.volume,
       muted: bool(p.muted, d.muted),
+      soundSet: SOUND_SETS.includes(p.soundSet as SoundSetId) ? (p.soundSet as SoundSetId) : d.soundSet,
       chesscomFetch: {
         months: int(f.months, 1, 12, d.chesscomFetch.months),
         maxGames: int(f.maxGames, 10, 500, d.chesscomFetch.maxGames),

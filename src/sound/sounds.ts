@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import type { SoundSetId } from '../storage/settings';
 import { useSettings } from '../storage/SettingsContext';
 
 export type SoundName =
@@ -24,12 +25,24 @@ export function soundForSan(san: string): SoundName {
   return soundForMove({ san, flags });
 }
 
+/** The sound sets Settings offers, and where their files live. */
+export const SOUND_SETS: Record<SoundSetId, { name: string; hint: string; ext: string }> = {
+  wood: { name: 'Wood', hint: 'Deep wooden thock', ext: 'wav' },
+  click: { name: 'Click', hint: 'Short, crisp click', ext: 'wav' },
+  lichess: { name: 'Lichess SFX', hint: "Lichess's sfx set", ext: 'mp3' },
+};
+
 let volume = 1;
 let muted = false;
+let soundSet: SoundSetId = 'wood';
 
-export function configureSound(o: { volume: number; muted: boolean }): void {
+export function configureSound(o: { volume: number; muted: boolean; soundSet?: SoundSetId }): void {
   volume = Math.min(1, Math.max(0, o.volume));
   muted = o.muted;
+  if (o.soundSet && o.soundSet !== soundSet) {
+    soundSet = o.soundSet;
+    buffers = {}; elements = null; loaded = false; // the next cue loads the new set
+  }
   if (!muted && volume > 0) load(); // preload so the first cue isn't late or dropped
 }
 
@@ -55,21 +68,23 @@ function audioContext(): AudioContext | null {
 function load(): void {
   if (loaded) return;
   loaded = true;
-  const base = `${import.meta.env.BASE_URL}sounds/`;
+  const set = soundSet;
+  const url = (n: SoundName) => `${import.meta.env.BASE_URL}sounds/${set}/${n}.${SOUND_SETS[set].ext}`;
+  const target = buffers;
   const ac = audioContext();
   if (ac && typeof fetch === 'function') {
     for (const n of NAMES) {
-      void fetch(`${base}${n}.mp3`)
+      void fetch(url(n))
         .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then(b => ac.decodeAudioData(b))
-        .then(buf => { buffers[n] = buf; })
+        .then(buf => { target[n] = buf; }) // a set switched meanwhile has a new `buffers` object
         .catch(() => {});
     }
   }
   if (typeof Audio !== 'undefined') {
     elements = {};
     for (const n of NAMES) {
-      const a = new Audio(`${base}${n}.mp3`);
+      const a = new Audio(url(n));
       a.preload = 'auto';
       elements[n] = a;
     }
@@ -104,13 +119,13 @@ export function playSound(name: SoundName): void {
 
 /** Test hook: forget loaded audio so a test starts clean. */
 export function resetSoundForTests(): void {
-  ctx = null; buffers = {}; elements = null; loaded = false;
+  ctx = null; buffers = {}; elements = null; loaded = false; soundSet = 'wood';
 }
 
 /** Keeps the sound module in step with the saved settings. Mount once, in App. */
 export function useSoundSettings(): void {
   const [settings] = useSettings();
   useEffect(() => {
-    configureSound({ volume: settings.volume, muted: settings.muted });
-  }, [settings.volume, settings.muted]);
+    configureSound({ volume: settings.volume, muted: settings.muted, soundSet: settings.soundSet });
+  }, [settings.volume, settings.muted, settings.soundSet]);
 }

@@ -1,6 +1,6 @@
-// Downloads the lichess "sfx" sound set (Enigmahack, AGPLv3+) into public/sounds/{cue}.mp3.
+// Downloads the lichess "sfx" sound set (Enigmahack, AGPLv3+) into public/sounds/lichess/{cue}.mp3.
 // Run once; outputs are committed. Several cues share one lichess file, as on lichess.
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,12 +18,13 @@ const CUES = {
   lowtime: 'LowTime',
 }
 
+mkdirSync(join(root, 'public', 'sounds', 'lichess'), { recursive: true })
 for (const [cue, file] of Object.entries(CUES)) {
   const url = `${BASE}/${file}.mp3`
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
   const bytes = Buffer.from(await res.arrayBuffer())
   if (bytes.length < 1000) throw new Error(`${url}: looks like a symlink, not audio`)
-  writeFileSync(join(root, 'public', 'sounds', `${cue}.mp3`), bytes)
+  writeFileSync(join(root, 'public', 'sounds', 'lichess', `${cue}.mp3`), bytes)
   console.log(`${cue} <- ${file}.mp3 (${bytes.length} bytes)`)
 }

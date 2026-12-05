@@ -9,7 +9,7 @@ describe('settings', () => {
     expect(loadSettings()).toEqual(defaultSettings());
     expect(defaultSettings()).toMatchObject({
       usernames: { chesscom: [], lichess: [] }, depth: 16, showBothSides: false, boardTheme: 'green',
-      pieceSet: 'cburnett', showLegalMoves: true, volume: 0.7, muted: false,
+      pieceSet: 'cburnett', showLegalMoves: true, volume: 0.7, muted: false, soundSet: 'wood',
       chesscomFetch: { months: 3, maxGames: 200 }, backgroundAnalysis: true, onboarded: false,
     });
   });
@@ -40,9 +40,10 @@ describe('settings', () => {
     expect(loadSettings().onboarded).toBe(false);
   });
   it('drops invalid new fields', () => {
-    localStorage.setItem(KEY, JSON.stringify({ boardTheme: 'neon', volume: 7, chesscomFetch: { months: 0 } }));
+    localStorage.setItem(KEY, JSON.stringify({ boardTheme: 'neon', volume: 7, soundSet: 'gong', chesscomFetch: { months: 0 } }));
     const s = loadSettings();
     expect(s.boardTheme).toBe('green');
+    expect(s.soundSet).toBe('wood');
     expect(s.volume).toBe(0.7);
     expect(s.chesscomFetch).toEqual({ months: 3, maxGames: 200 });
   });

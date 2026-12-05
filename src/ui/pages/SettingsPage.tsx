@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { playSound } from '../../sound/sounds';
-import type { BoardThemeId, PieceSetId, Settings } from '../../storage/settings';
+import { configureSound, playSound, SOUND_SETS, type SoundName } from '../../sound/sounds';
+import type { BoardThemeId, PieceSetId, Settings, SoundSetId } from '../../storage/settings';
 import { useSettings } from '../../storage/SettingsContext';
 import Board from '../components/Board';
 import { Button } from '../kit/Button';
@@ -86,8 +86,9 @@ function UsernameFields({ site, label, initial, onChange }: {
 export default function SettingsPage() {
   const [s, patch] = useSettings();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const soundTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(soundTimer.current); }, []);
+  const soundTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const clearSoundTimers = () => { soundTimers.current.forEach(clearTimeout); soundTimers.current = []; };
+  useEffect(() => () => { clearTimeout(timer.current); clearSoundTimers(); }, []);
 
   function update(next: Partial<Settings>) {
     patch(next);
@@ -95,10 +96,12 @@ export default function SettingsPage() {
     timer.current = setTimeout(() => toast.success('Saved', { id: 'settings-saved' }), SAVE_TOAST_MS);
   }
 
-  function testSound() {
-    playSound('move');
-    clearTimeout(soundTimer.current);
-    soundTimer.current = setTimeout(() => playSound('checkmate'), 450);
+  /** Plays a move, a capture and a check in `set` (switching to it first, so it is heard at once). */
+  function testSound(set: SoundSetId = s.soundSet) {
+    configureSound({ volume: s.volume, muted: s.muted, soundSet: set });
+    clearSoundTimers();
+    const cues: [SoundName, number][] = [['move', 0], ['capture', 450], ['check', 900]];
+    for (const [cue, at] of cues) soundTimers.current.push(setTimeout(() => playSound(cue), at));
   }
 
   const months = String(s.chesscomFetch.months);
@@ -181,7 +184,22 @@ export default function SettingsPage() {
           <Row label="Mute" htmlFor="set-mute">
             <Switch id="set-mute" checked={s.muted} onCheckedChange={v => update({ muted: v })} />
           </Row>
-          <div><Button size="sm" onClick={testSound}>Test</Button></div>
+          <div className="flex flex-col gap-2">
+            <span id="set-sounds-label" className="text-sm font-medium text-fg">Sound set</span>
+            <div role="radiogroup" aria-labelledby="set-sounds-label" className="flex flex-wrap gap-2">
+              {(Object.keys(SOUND_SETS) as SoundSetId[]).map(id => (
+                <button key={id} type="button" role="radio" aria-checked={s.soundSet === id} aria-label={SOUND_SETS[id].name}
+                  onClick={() => { update({ soundSet: id }); testSound(id); }}
+                  className={cn('flex min-w-28 cursor-pointer flex-col items-start gap-0.5 rounded-md border-2 bg-raised px-3 py-2 text-left',
+                    s.soundSet === id ? 'border-accent' : 'border-line hover:border-line-strong', FOCUS)}>
+                  <span className="text-sm font-semibold text-fg">{SOUND_SETS[id].name}</span>
+                  <span className="text-xs text-muted">{SOUND_SETS[id].hint}</span>
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-muted">Choosing a set plays a move, a capture and a check.</span>
+          </div>
+          <div><Button size="sm" onClick={() => testSound()}>Test</Button></div>
         </CardContent>
       </Card>
 

@@ -16,7 +16,13 @@ Re-fetch with `node scripts/fetch-pieces.mjs`.
 
 ## Sounds
 
-The sound effects are lichess's "sfx" set by Enigmahack, from the [lila](https://github.com/lichess-org/lila)
+Three sound sets, chosen in Settings.
+
+**Wood** (default) and **Click** are synthesised for this project by `scripts/generate-sounds.mjs` (a filtered
+noise transient plus damped wooden "modes" for piece sounds, soft mallet tones for notifications) and are covered
+by its GPL-3.0-or-later licence. Regenerate with `node scripts/generate-sounds.mjs`.
+
+**Lichess SFX** is lichess's "sfx" set by Enigmahack, from the [lila](https://github.com/lichess-org/lila)
 repository (`public/sound/sfx/`), licensed AGPLv3 or later per lila's
 [COPYING.md](https://github.com/lichess-org/lila/blob/master/COPYING.md). Files are used unmodified; several cues
 share one file, as they do on lichess.
@@ -29,7 +35,8 @@ share one file, as they do on lichess.
 | start, end | GenericNotify.mp3 |
 | lowtime | LowTime.mp3 |
 
-Re-fetch with `node scripts/fetch-sounds.mjs`. (Lichess's default "standard" set is not freely licensed, so it is not used.)
+Re-fetch with `node scripts/fetch-sounds.mjs`. Lichess's default "standard" set and chess.com's sounds are not
+freely licensed, so they are not used.
 
 ## Opening names
 
