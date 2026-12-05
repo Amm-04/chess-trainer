@@ -398,7 +398,7 @@ describe('usePlayGame sounds', () => {
     expect(sounds().filter(s => s === 'end')).toHaveLength(1);
   });
 
-  test("'lowtime' plays once per side", async () => {
+  test("'lowtime' plays once, and only for the user's clock", async () => {
     fakeClock();
     const engine = new ScriptedEngine();
     let n = 0;
@@ -416,12 +416,40 @@ describe('usePlayGame sounds', () => {
     await advance(3000);
     expect(lowtime()).toBe(1);
     act(() => { result.current.userMove('g1', 'f3'); });
-    await advance(11000); // Black under 10 s, its search hanging
+    await advance(11000); // the engine's (Black's) clock under 10 s, its search hanging
     expect(result.current.clock!.low.b).toBe(true);
-    expect(lowtime()).toBe(2);
+    expect(lowtime()).toBe(1);
     await advance(3000);
-    expect(lowtime()).toBe(2);
+    expect(lowtime()).toBe(1);
     expect(result.current.status).toBe('playing');
+  });
+});
+
+describe("'illegal' sound", () => {
+  const illegal = () => sounds().filter(s => s === 'illegal').length;
+
+  test("a rejected move on the user's turn plays 'illegal'", () => {
+    const { result } = renderHook(() => usePlayGame(new ScriptedEngine(['e7e5'])));
+    act(() => result.current.newGame('w', 10, null));
+    let ok = true;
+    act(() => { ok = result.current.userMove('e2', 'e5'); });
+    expect(ok).toBe(false);
+    expect(illegal()).toBe(1);
+    act(() => { result.current.userMove('e2', 'e2'); }); // dropped back on its own square
+    expect(illegal()).toBe(1);
+  });
+
+  test('no sound while the engine thinks or after the game is over', async () => {
+    const engine = new ScriptedEngine();
+    engine.handler = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlayGame(engine));
+    act(() => result.current.newGame('w', 10, null));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    expect(result.current.thinking).toBe(true);
+    act(() => { result.current.userMove('d2', 'd5'); });
+    act(() => result.current.resign());
+    act(() => { result.current.userMove('d2', 'd5'); });
+    expect(illegal()).toBe(0);
   });
 });
 

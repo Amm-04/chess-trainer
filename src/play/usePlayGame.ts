@@ -178,7 +178,8 @@ export function usePlayGame(engine: Engine) {
     const now = Date.now();
     const side = flaggedSide(c, now);
     if (side) { onFlag(side); return; }
-    if (!lowWarned.current[c.running] && isLowTime(c, c.running, now)) {
+    // only the user's clock warns: the engine's running low is no cue for the user
+    if (c.running === cfg.current.color && !lowWarned.current[c.running] && isLowTime(c, c.running, now)) {
       lowWarned.current[c.running] = true;
       playSound('lowtime');
     }
@@ -301,6 +302,7 @@ export function usePlayGame(engine: Engine) {
     try {
       move = chess.current!.move({ from, to, promotion: promotion ?? 'q' });
     } catch {
+      if (from !== to) playSound('illegal'); // a piece dropped back where it was is no attempt
       return false;
     }
     afterMove(move);
