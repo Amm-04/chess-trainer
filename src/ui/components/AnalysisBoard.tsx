@@ -72,7 +72,7 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
   return (
     <div className="mx-auto grid w-full max-w-[1320px] gap-5 pt-4 md:gap-6 md:p-6 md:pt-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
       <section aria-label="Analysis board"
-        className="mx-auto w-full md:max-w-[calc(100dvh-11rem)] xl:mx-0 xl:justify-self-end [&_.board]:max-w-none md:[&_.board]:rounded-md">
+        className="mx-auto w-full md:max-w-[min(34rem,calc(100dvh-11rem))] xl:mx-0 xl:justify-self-end [&_.board]:max-w-none md:[&_.board]:rounded-md">
         <Board fen={fen} orientation={orientation} onMove={play} draggable={!over} lastMove={lastMoves[lastMoves.length - 1]} />
       </section>
       <section aria-label="Engine lines" className="mx-4 flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:mx-auto md:w-full md:max-w-2xl xl:max-w-none">

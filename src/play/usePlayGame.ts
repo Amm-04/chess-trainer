@@ -314,8 +314,7 @@ export function usePlayGame(getEngine: () => Engine) {
     try {
       move = chess.current!.move({ from, to, promotion: promotion ?? 'q' });
     } catch {
-      if (from !== to) playSound('illegal'); // a piece dropped back where it was is no attempt
-      return false;
+      return false; // silent, as on lichess: the piece just snaps back
     }
     afterMove(move);
     setEngineError(undefined);

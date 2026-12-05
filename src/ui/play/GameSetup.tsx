@@ -173,13 +173,19 @@ export default function GameSetup({ value, onChange, onStart, startRef }: Props)
           <SectionLabel>Strength</SectionLabel>
           <span className="text-sm font-semibold text-fg tabular-nums">Level {value.level}</span>
         </div>
-        <Slider
-          aria-label="Level"
-          aria-valuetext={`Level ${value.level}`}
-          min={1} max={10} step={1}
-          value={[value.level]}
-          onValueChange={([n]) => set({ level: n as LevelNumber })}
-        />
+        <div className="flex items-center gap-3">
+          <Button size="sm" aria-label="Lower level" className="w-9 px-0 text-lg"
+            disabled={value.level <= 1} onClick={() => set({ level: (value.level - 1) as LevelNumber })}>−</Button>
+          <Slider
+            aria-label="Level"
+            aria-valuetext={`Level ${value.level}`}
+            min={1} max={10} step={1}
+            value={[value.level]}
+            onValueChange={([n]) => set({ level: n as LevelNumber })}
+          />
+          <Button size="sm" aria-label="Raise level" className="w-9 px-0 text-lg"
+            disabled={value.level >= 10} onClick={() => set({ level: (value.level + 1) as LevelNumber })}>+</Button>
+        </div>
         <p className="m-0 text-xs text-muted" aria-live="polite">{LEVEL_HINTS[value.level]}</p>
       </div>
 

@@ -441,31 +441,15 @@ describe('usePlayGame sounds', () => {
   });
 });
 
-describe("'illegal' sound", () => {
-  const illegal = () => sounds().filter(s => s === 'illegal').length;
-
-  test("a rejected move on the user's turn plays 'illegal'", () => {
+describe('rejected moves', () => {
+  test("a rejected move on the user's turn plays no sound", () => {
     const { result } = renderHook(() => usePlayGame(() => new ScriptedEngine(['e7e5'])));
     act(() => result.current.newGame('w', 10, null));
+    const before = sounds().length;
     let ok = true;
     act(() => { ok = result.current.userMove('e2', 'e5'); });
     expect(ok).toBe(false);
-    expect(illegal()).toBe(1);
-    act(() => { result.current.userMove('e2', 'e2'); }); // dropped back on its own square
-    expect(illegal()).toBe(1);
-  });
-
-  test('no sound while the engine thinks or after the game is over', async () => {
-    const engine = new ScriptedEngine();
-    engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(() => engine));
-    act(() => result.current.newGame('w', 10, null));
-    act(() => { result.current.userMove('e2', 'e4'); });
-    expect(result.current.thinking).toBe(true);
-    act(() => { result.current.userMove('d2', 'd5'); });
-    act(() => result.current.resign());
-    act(() => { result.current.userMove('d2', 'd5'); });
-    expect(illegal()).toBe(0);
+    expect(sounds().length).toBe(before);
   });
 });
 

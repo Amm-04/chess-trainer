@@ -142,7 +142,10 @@
   }
 
   .board-col { width: 100%; max-width: 640px; }
-  .board { position: relative; width: 100%; max-width: 640px; border-radius: 4px; overflow: hidden; }
+  .board {
+    position: relative; width: 100%; max-width: 640px; border-radius: 4px;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
 
   .panel {
     background: var(--surface);
@@ -189,7 +192,7 @@
   .promotion p { margin: 0; font-weight: 600; }
   .promotion-choices { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
   .promotion-choices button { display: flex; flex-direction: column; align-items: center; min-width: 4.5rem; }
-  .promotion-choices span { font-size: 2rem; line-height: 1.1; }
+  .promotion-choices img { width: 3rem; height: 3rem; }
 
   .library { max-width: 900px; margin: 0 auto; padding: 1.5rem; }
   .tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; }
@@ -217,6 +220,62 @@
   :where(.layout, .library, .panel) p { margin: 0.75em 0; }
   .import-errors { list-style: disc; }
 }
+
+/* The chessground board (lichess's board), themed to match the app. Unlayered, like chessground's own CSS, so these win. */
+
+  .board .cg-wrap { width: 100%; aspect-ratio: 1; border-radius: inherit; }
+  .board cg-container { border-radius: inherit; overflow: hidden; }
+  .board cg-board {
+    background-color: var(--sq-light);
+    background-image: var(--board-image);
+    background-size: 100% 100%;
+    border-radius: inherit;
+  }
+  .board cg-board piece { background-repeat: no-repeat; background-position: center; }
+  .board cg-board piece.dragging { filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.35)); transform-origin: center; }
+
+  .board cg-board square.last-move { background-color: rgba(255, 213, 79, 0.42); }
+  .board cg-board square.selected { background-color: rgba(20, 85, 30, 0.5); }
+  .board cg-board square.move-dest {
+    background: radial-gradient(rgba(20, 85, 30, 0.5) 19%, rgba(0, 0, 0, 0) 20%);
+    pointer-events: auto;
+  }
+  .board cg-board square.premove-dest {
+    background: radial-gradient(rgba(20, 30, 85, 0.5) 19%, rgba(0, 0, 0, 0) 20%);
+  }
+  .board cg-board square.oc.move-dest {
+    background: radial-gradient(transparent 0%, transparent 79%, rgba(20, 85, 0, 0.3) 80%);
+  }
+  .board cg-board square.oc.premove-dest {
+    background: radial-gradient(transparent 0%, transparent 79%, rgba(20, 30, 85, 0.2) 80%);
+  }
+  .board cg-board square.move-dest:hover { background: rgba(20, 85, 30, 0.3); }
+  .board cg-board square.premove-dest:hover { background: rgba(20, 30, 85, 0.2); }
+  .board cg-board square.current-premove { background-color: rgba(20, 30, 85, 0.5); }
+  .board cg-board square.hl-played { background-color: rgba(229, 72, 77, 0.45); }
+  .board cg-board square.hl-best { background-color: rgba(48, 164, 108, 0.45); }
+  .board cg-board square.hl-mistake { background-color: rgba(247, 107, 21, 0.5); }
+  .board cg-board square.check {
+    background: radial-gradient(ellipse at center, rgba(255, 0, 0, 1) 0%, rgba(231, 0, 0, 1) 25%,
+      rgba(169, 0, 0, 0) 89%, rgba(158, 0, 0, 0) 100%);
+  }
+
+  /* Coordinates inside the edge squares, each in the opposite square colour. */
+  .board .cg-wrap coords { font-family: var(--font-sans); font-size: clamp(9px, 2cqw, 13px); font-weight: 700; opacity: 1; }
+  .board .cg-wrap { container-type: inline-size; }
+  .board .cg-wrap coords.ranks { left: auto; right: 2px; top: 1px; width: 10px; height: 100%; }
+  .board .cg-wrap coords.ranks coord { transform: none; padding-top: 1px; }
+  .board .cg-wrap coords.files { bottom: 0; left: 0; height: auto; text-transform: none; }
+  .board .cg-wrap coords.files coord { text-align: left; padding-left: 3px; padding-bottom: 1px; display: flex; align-items: flex-end; }
+  /* Each label takes the colour of the other square shade (a1 is dark, h1 light). */
+  .board .cg-wrap coords.ranks coord:nth-child(odd),
+  .board .cg-wrap coords.files.black coord:nth-child(odd),
+  .board .cg-wrap coords.ranks.black coord:nth-child(even),
+  .board .cg-wrap coords.files:not(.black) coord:nth-child(even) { color: var(--sq-dark); }
+  .board .cg-wrap coords.ranks coord:nth-child(even),
+  .board .cg-wrap coords.files.black coord:nth-child(even),
+  .board .cg-wrap coords.ranks.black coord:nth-child(odd),
+  .board .cg-wrap coords.files:not(.black) coord:nth-child(odd) { color: var(--sq-light); }
 
 /* Reduced motion: page/dialog animations, pulses and transitions all stop. */
 @media (prefers-reduced-motion: reduce) {

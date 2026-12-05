@@ -399,7 +399,7 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
         <AnalysisBoard fen={tryFen} orientation={orientation} engine={getEngine} onClose={() => setTryFen(null)} />
       ) : (
         <div className="mx-auto grid w-full max-w-[1320px] gap-5 pt-4 md:gap-6 md:p-6 md:pt-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
-          <div className="mx-auto flex w-full min-w-0 flex-col gap-3 md:max-w-[calc(100dvh-11rem)] xl:mx-0 xl:w-full xl:justify-self-end">
+          <div className="mx-auto flex w-full min-w-0 flex-col gap-3 md:max-w-[min(36rem,calc(100dvh-11rem))] xl:sticky xl:top-4 xl:mx-0 xl:w-full xl:justify-self-end">
             <section aria-label="Chess board" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 md:gap-x-2">
               <div className="col-start-2">{bar(topColor, 'top')}</div>
               <div className="row-start-2 pl-1 md:pl-0"><EvalBar value={shownEval} orientation={orientation} /></div>

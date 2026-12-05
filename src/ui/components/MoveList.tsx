@@ -49,8 +49,15 @@ export default function MoveList({ sans, moves, ply, onSelect }: Props) {
   const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
-    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    // Scroll only the list itself: scrollIntoView would also scroll the page, which pushed the
+    // board off-screen whenever a long explanation moved the list below the fold.
+    const list = listRef.current;
+    const el = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !el) return;
+    const top = el.offsetTop - list.offsetTop;
+    const bottom = top + el.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }, [ply]);
 
   const pairs: number[] = [];
@@ -79,7 +86,7 @@ export default function MoveList({ sans, moves, ply, onSelect }: Props) {
 
   return (
     <ol aria-label="Move list" ref={listRef}
-      className="m-0 max-h-64 list-none overflow-y-auto p-0 text-sm tabular-nums lg:max-h-[min(20rem,36dvh)]">
+      className="relative m-0 max-h-64 list-none overflow-y-auto p-0 text-sm tabular-nums lg:max-h-[min(20rem,36dvh)]">
       {pairs.map(i => (
         <li key={i} className="grid grid-cols-[2.5rem_1fr_1fr] items-center py-px odd:bg-raised/50">
           <span className="pl-2 text-xs text-subtle">{i / 2 + 1}.</span>
