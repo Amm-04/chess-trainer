@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clear } from 'idb-keyval';
-import { saveGames, listGames, getGame, deleteGame, getAnalysis, saveAnalysis, store } from '../../src/storage/db';
+import {
+  saveGames, listGames, getGame, deleteGame, getAnalysis, saveAnalysis, store, getBestAnalysis, getBestAnalyses, listAnalysedGameIds,
+} from '../../src/storage/db';
 import { ANALYSIS_VERSION, type GameAnalysis } from '../../src/analysis/types';
 import type { ImportedGame } from '../../src/import/pgn';
 
@@ -9,8 +11,8 @@ const game = (id: string, date: string, importedAt = 1): ImportedGame => ({
   id, site: 'other', white: 'a', black: 'b', result: '1-0', date,
   sanMoves: ['e4'], pgn: '1. e4', importedAt, source: 'paste',
 });
-const analysis = (gameId: string, depth: number, version = ANALYSIS_VERSION): GameAnalysis => ({
-  gameId, depth, version, complete: true, moves: [],
+const analysis = (gameId: string, depth: number, version = ANALYSIS_VERSION, complete = true): GameAnalysis => ({
+  gameId, depth, version, complete, moves: [],
   accuracy: { w: 90, b: 80 },
   counts: {
     w: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
@@ -60,6 +62,65 @@ describe('analysis cache', () => {
   it('hides analyses with a stale version', async () => {
     await saveAnalysis(analysis('1', 16, ANALYSIS_VERSION - 1));
     expect(await getAnalysis('1', 16)).toBeUndefined();
+  });
+});
+
+describe('best stored analysis', () => {
+  it('prefers a complete analysis over a deeper partial one', async () => {
+    await saveAnalysis(analysis('1', 12));
+    await saveAnalysis(analysis('1', 20, ANALYSIS_VERSION, false));
+    expect(await getBestAnalysis('1')).toMatchObject({ depth: 12, complete: true });
+  });
+
+  it('prefers the deeper of two complete analyses', async () => {
+    await saveAnalysis(analysis('1', 12));
+    await saveAnalysis(analysis('1', 16));
+    expect(await getBestAnalysis('1')).toMatchObject({ depth: 16, complete: true });
+  });
+
+  it('falls back to the deepest partial analysis', async () => {
+    await saveAnalysis(analysis('1', 12, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('1', 16, ANALYSIS_VERSION, false));
+    expect(await getBestAnalysis('1')).toMatchObject({ depth: 16, complete: false });
+  });
+
+  it('ignores analyses with a stale version', async () => {
+    await saveAnalysis(analysis('1', 20, ANALYSIS_VERSION - 1));
+    await saveAnalysis(analysis('1', 12));
+    expect(await getBestAnalysis('1')).toMatchObject({ depth: 12, version: ANALYSIS_VERSION });
+    await saveAnalysis(analysis('2', 20, ANALYSIS_VERSION - 1));
+    expect(await getBestAnalysis('2')).toBeUndefined();
+  });
+
+  it('does not mix up games whose ids share a prefix', async () => {
+    await saveAnalysis(analysis('a:b', 20));
+    await saveAnalysis(analysis('a', 12));
+    expect(await getBestAnalysis('a')).toMatchObject({ gameId: 'a', depth: 12 });
+    expect(await getBestAnalysis('x')).toBeUndefined();
+  });
+
+  it('reads the best analysis of every game in one pass, by the same rule', async () => {
+    await saveAnalysis(analysis('1', 12));
+    await saveAnalysis(analysis('1', 16));
+    await saveAnalysis(analysis('2', 20, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('2', 12));
+    await saveAnalysis(analysis('3', 16, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('stale', 16, ANALYSIS_VERSION - 1));
+    await saveGames([game('unanalysed', '2024.01.01')]);
+    const best = await getBestAnalyses();
+    expect([...best.keys()].sort()).toEqual(['1', '2', '3']);
+    expect(best.get('1')).toMatchObject({ depth: 16, complete: true });
+    expect(best.get('2')).toMatchObject({ depth: 12, complete: true });
+    expect(best.get('3')).toMatchObject({ depth: 16, complete: false });
+  });
+
+  it('lists the ids with a complete current-version analysis at any depth', async () => {
+    await saveAnalysis(analysis('done12', 12));
+    await saveAnalysis(analysis('lichess:XYZ', 20));
+    await saveAnalysis(analysis('partial', 16, ANALYSIS_VERSION, false));
+    await saveAnalysis(analysis('stale', 16, ANALYSIS_VERSION - 1));
+    await saveGames([game('unanalysed', '2024.01.01')]);
+    expect(await listAnalysedGameIds()).toEqual(new Set(['done12', 'lichess:XYZ']));
   });
 });
 

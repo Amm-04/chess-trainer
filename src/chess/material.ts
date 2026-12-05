@@ -33,3 +33,16 @@ export function materialBalance(fen: string): number {
 export function pieceName(type: PieceSymbol): string {
   return PIECE_NAME[type];
 }
+
+/** Material-only check: false iff `side` has just a king, or a king and exactly one knight or bishop. */
+export function canMate(fen: string, side: 'w' | 'b'): boolean {
+  const pieces: string[] = [];
+  for (const row of new Chess(fen).board()) {
+    for (const piece of row) {
+      if (piece && piece.color === side && piece.type !== 'k') pieces.push(piece.type);
+    }
+  }
+  if (pieces.length === 0) return false;
+  if (pieces.length === 1 && (pieces[0] === 'n' || pieces[0] === 'b')) return false;
+  return true;
+}

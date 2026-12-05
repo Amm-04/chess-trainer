@@ -34,6 +34,11 @@ export class EngineError extends Error {
   }
 }
 
+/** The engine answered but gave no line for one position: that game can't be analysed, the engine is fine. */
+export class NoAnalysisError extends EngineError {
+  constructor() { super('The chess engine returned no analysis.'); }
+}
+
 const abortError = () => new DOMException('Aborted', 'AbortError');
 const disposedError = () => new Error('Engine disposed');
 
@@ -175,7 +180,11 @@ export class StockfishEngine implements Engine {
       this.send(`setoption name MultiPV value ${opts.multiPV ?? 1}`);
       this.send(`position fen ${fen}`);
       if (opts.infinite) this.send('go infinite');
-      else if (opts.movetime !== undefined) this.send(`go movetime ${opts.movetime}`);
+      else if (opts.movetime !== undefined) {
+        // with a depth too, Stockfish stops at whichever limit it reaches first
+        const depth = opts.depth !== undefined ? `depth ${opts.depth} ` : '';
+        this.send(`go ${depth}movetime ${Math.round(opts.movetime)}`);
+      }
       else this.send(`go depth ${opts.depth ?? DEFAULT_DEPTH}`);
     });
   }

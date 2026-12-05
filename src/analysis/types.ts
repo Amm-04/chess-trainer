@@ -27,3 +27,5 @@ export interface GameAnalysis {
 }
 
 export const ANALYSIS_VERSION = 3;
+/** Depth of the background analyzer's analyses. */
+export const BACKGROUND_DEPTH = 12;

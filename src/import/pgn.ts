@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import type { Color } from '../analysis/types';
+import type { UsernameLists } from '../storage/settings';
 
 export type Site = 'chess.com' | 'lichess' | 'other';
 
@@ -7,6 +8,10 @@ export interface ImportedGame {
   id: string; site: Site; white: string; black: string; result: string;
   date: string; timeControl?: string; whiteElo?: string; blackElo?: string;
   sanMoves: string[]; pgn: string; importedAt: number; source: 'paste' | 'file' | 'fetch' | 'play';
+  /** PGN Termination tag. */
+  termination?: string;
+  /** Chess.com's own accuracy figures, when the game was reviewed there. */
+  siteAccuracy?: { white: number; black: number };
 }
 
 const TAG_LINE = /^\s*\[\s*(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$/;
@@ -138,7 +143,7 @@ export function parseGame(
   return {
     game: {
       id, site, white, black, result: h.Result ?? '?', date,
-      timeControl: h.TimeControl, whiteElo: h.WhiteElo, blackElo: h.BlackElo,
+      timeControl: h.TimeControl, termination: h.Termination, whiteElo: h.WhiteElo, blackElo: h.BlackElo,
       sanMoves: san, pgn: pgn.replace(/\r\n?/g, '\n').trim(), importedAt: Date.now(), source,
     },
   };
@@ -166,13 +171,68 @@ export function importPgnText(
   return { games, errors, empty };
 }
 
-/** Which side the user played, by case-insensitive username match for the game's site. */
-export function userColor(g: ImportedGame, names: { chesscom?: string; lichess?: string }): Color | null {
+/** Which side the user played, by case-insensitive match against any of the site's listed names. */
+export function userColor(g: ImportedGame, names: UsernameLists): Color | null {
   if (g.source === 'play') return g.white === 'You' ? 'w' : 'b';
-  const name = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : undefined;
-  const n = name?.trim().toLowerCase();
-  if (!n) return null;
-  if (g.white.toLowerCase() === n) return 'w';
-  if (g.black.toLowerCase() === n) return 'b';
+  const list = g.site === 'chess.com' ? names.chesscom : g.site === 'lichess' ? names.lichess : [];
+  const set = new Set(list.map(n => n.trim().toLowerCase()).filter(Boolean));
+  if (set.has(g.white.toLowerCase())) return 'w';
+  if (set.has(g.black.toLowerCase())) return 'b';
   return null;
+}
+
+export type EndReason =
+  | 'checkmate' | 'resignation' | 'timeout' | 'stalemate' | 'repetition'
+  | 'agreement' | 'insufficient' | 'fifty-move' | 'abandoned' | 'other';
+
+const REASONS: [RegExp, EndReason][] = [
+  [/insufficient/i, 'insufficient'], // before timeout: 'drawn by timeout vs insufficient material'
+  [/time|forfeit/i, 'timeout'],
+  [/resign/i, 'resignation'],
+  [/stalemate/i, 'stalemate'],
+  [/repetition/i, 'repetition'],
+  [/agreement/i, 'agreement'],
+  [/fifty|50[- ]move/i, 'fifty-move'],
+  [/abandon/i, 'abandoned'],
+];
+
+/** A drawn game's final position, replayed: what drew it, or agreement if the position itself didn't. */
+function drawReason(sanMoves: string[]): EndReason {
+  const c = new Chess();
+  try {
+    for (const san of sanMoves) c.move(san);
+  } catch {
+    return 'other';
+  }
+  if (c.isStalemate()) return 'stalemate';
+  if (c.isThreefoldRepetition()) return 'repetition';
+  if (c.isInsufficientMaterial()) return 'insufficient';
+  if (Number(c.fen().split(' ')[4]) >= 100) return 'fifty-move';
+  return 'agreement';
+}
+
+/** Lichess's and the play page's "Normal" says only that the game ended over the board. */
+function normalReason(g: ImportedGame): EndReason {
+  // stored SAN comes from chess.js, so a mating last move always carries '#' (checked by the caller)
+  if (g.result === '1-0' || g.result === '0-1') return 'resignation';
+  if (g.result === '1/2-1/2') return drawReason(g.sanMoves);
+  return 'other';
+}
+
+/** A game's moves never change, so each reason is worked out once (a draw replays the game). */
+const reasonCache = new WeakMap<ImportedGame, EndReason>();
+
+/**
+ * How the game ended: a mating last move wins over the Termination tag's wording. Records saved
+ * before the `termination` field existed fall back to the tag in their PGN.
+ */
+export function endReason(g: ImportedGame): EndReason {
+  if (g.sanMoves[g.sanMoves.length - 1]?.endsWith('#')) return 'checkmate';
+  const cached = reasonCache.get(g);
+  if (cached) return cached;
+  // stored PGNs are LF-normalised on import; TAG_LINE also tolerates a trailing '\r'
+  const t = (g.termination ?? (g.pgn ? parseHeaders(g.pgn).headers.Termination : undefined) ?? '').trim();
+  const reason = REASONS.find(([re]) => re.test(t))?.[1] ?? (/^normal$/i.test(t) ? normalReason(g) : 'other');
+  reasonCache.set(g, reason);
+  return reason;
 }

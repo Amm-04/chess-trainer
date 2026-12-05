@@ -115,6 +115,12 @@ describe('StockfishEngine', () => {
     expect(w.sent).toContain('setoption name MultiPV value 1');
   });
 
+  test('depth and movetime together: stops at whichever comes first', async () => {
+    const { w, engine } = make();
+    await engine.bestMove(START_FEN, { depth: 5, movetime: 1234.6 });
+    expect(w.sent).toContain('go depth 5 movetime 1235');
+  });
+
   test('abort sends stop and rejects with AbortError', async () => {
     const { w, engine } = make();
     const ac = new AbortController();

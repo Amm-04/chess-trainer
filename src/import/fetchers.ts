@@ -1,4 +1,4 @@
-export type FetchErrorKind = 'not-found' | 'rate-limited' | 'network' | 'empty';
+export type FetchErrorKind = 'not-found' | 'rate-limited' | 'network' | 'empty' | 'unknown';
 
 export class FetchError extends Error {
   kind: FetchErrorKind;
@@ -18,7 +18,7 @@ function cleanName(username: string): string {
 }
 
 /** Fetch a response, mapping failures to FetchError. `site` is the display name. */
-async function request(
+export async function request(
   fetchFn: FetchFn, url: string, init: RequestInit | undefined, site: string, username: string,
 ): Promise<Response> {
   let res: Response;
@@ -41,7 +41,7 @@ async function readText(res: Response, site: string): Promise<string> {
   }
 }
 
-async function readJson<T>(res: Response, site: string): Promise<T> {
+export async function readJson<T>(res: Response, site: string): Promise<T> {
   try { return (await res.json()) as T; } catch {
     throw new FetchError('network', `Couldn't reach ${site}. Check your connection.`);
   }
@@ -49,7 +49,7 @@ async function readJson<T>(res: Response, site: string): Promise<T> {
 
 const emptyError = (u: string) => new FetchError('empty', `No games found for "${u}".`);
 
-export async function fetchLichessPgn(username: string, max = 30, fetchFn: FetchFn = fetch): Promise<string> {
+export async function fetchLichessPgn(username: string, max = 100, fetchFn: FetchFn = fetch): Promise<string> {
   const u = cleanName(username);
   const url = `https://lichess.org/api/games/user/${encodeURIComponent(u)}?max=${max}&clocks=false&evals=false&opening=false`;
   const res = await request(fetchFn, url, { headers: { Accept: 'application/x-chess-pgn' } }, 'Lichess', u);
@@ -58,24 +58,39 @@ export async function fetchLichessPgn(username: string, max = 30, fetchFn: Fetch
   return text;
 }
 
-interface ChessComGame { pgn?: string; rules?: string }
+interface ChessComGame { pgn?: string; rules?: string; accuracies?: { white?: unknown; black?: unknown } }
 
-export async function fetchChessComPgn(username: string, maxGames = 50, fetchFn: FetchFn = fetch): Promise<string> {
+export interface FetchedGame { pgn: string; siteAccuracy?: { white: number; black: number } }
+
+function siteAccuracyOf(a: ChessComGame['accuracies']): FetchedGame['siteAccuracy'] {
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
+  return ok(a?.white) && ok(a?.black) ? { white: a.white, black: a.black } : undefined;
+}
+
+const CHESSCOM_API = 'https://api.chess.com/pub/';
+
+/** Newest-first standard-chess games from the user's most recent `months` archives, at most `maxGames`. */
+export async function fetchChessComGames(
+  username: string, o: { months: number; maxGames: number }, fetchFn: FetchFn = fetch,
+): Promise<FetchedGame[]> {
   const u = cleanName(username);
   const base = `https://api.chess.com/pub/player/${encodeURIComponent(u.toLowerCase())}/games/archives`;
-  const list = await readJson<{ archives?: string[] }>(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
-  const archives = (list.archives ?? []).slice(-2).reverse(); // newest first, at most 2 months
-  const pgns: string[] = [];
+  const list = await readJson<{ archives?: unknown[] }>(await request(fetchFn, base, undefined, 'Chess.com', u), 'Chess.com');
+  // the list comes from the network: never follow a URL off Chess.com's public API
+  const archives = (Array.isArray(list.archives) ? list.archives : [])
+    .filter((a): a is string => typeof a === 'string' && a.startsWith(CHESSCOM_API))
+    .slice(-Math.max(1, o.months)).reverse();
+  const out: FetchedGame[] = [];
   for (const archiveUrl of archives) {
-    if (pgns.length >= maxGames) break;
+    if (out.length >= o.maxGames) break;
     const data = await readJson<{ games?: ChessComGame[] }>(
       await request(fetchFn, archiveUrl, undefined, 'Chess.com', u), 'Chess.com');
     const games = [...(data.games ?? [])].reverse(); // newest game is last within a month
     for (const g of games) {
-      if (pgns.length >= maxGames) break;
-      if (g.rules === 'chess' && g.pgn) pgns.push(g.pgn.trim());
+      if (out.length >= o.maxGames) break;
+      if (g.rules === 'chess' && g.pgn) out.push({ pgn: g.pgn.trim(), siteAccuracy: siteAccuracyOf(g.accuracies) });
     }
   }
-  if (!pgns.length) throw emptyError(u);
-  return pgns.join('\n\n');
+  if (!out.length) throw emptyError(u);
+  return out;
 }

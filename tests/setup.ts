@@ -8,3 +8,6 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     disconnect() {}
   };
 }
+
+// jsdom does not implement media playback; sounds are silent no-ops under test.
+HTMLMediaElement.prototype.play = () => Promise.resolve();

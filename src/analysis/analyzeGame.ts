@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 import { START_FEN } from '../chess/notation';
-import { EngineError } from '../engine/engine';
+import { NoAnalysisError } from '../engine/engine';
 import type { Engine } from '../engine/engine';
 import { materialSwing } from '../explain/detectors';
 import type { Explanation } from '../explain/types';
@@ -98,7 +98,7 @@ export async function analyzeGame(input: AnalyzeInput, engine: Engine, opts: Ana
         const side = pos.turn();
         const multiPV = input.userColor === null || input.userColor === side ? 3 : 1;
         const lines = await engine.analyse(fens[i], { depth: opts.depth, multiPV }, undefined, opts.signal);
-        if (lines.length === 0) throw new EngineError('The chess engine returned no analysis.');
+        if (lines.length === 0) throw new NoAnalysisError();
         results.push({ eval: lines[0].eval, lines });
       }
       opts.onProgress?.(build(), i + 1, total);

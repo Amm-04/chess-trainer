@@ -1,9 +1,10 @@
+import { Chess, type Move } from 'chess.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { importPgnText, parseGame, splitPgn, userColor } from '../../src/import/pgn';
+import { endReason, importPgnText, parseGame, splitPgn, userColor } from '../../src/import/pgn';
 import type { ImportedGame } from '../../src/import/pgn';
 
-const fx = (n: string) => readFileSync(`tests/fixtures/pgn/${n}.pgn`, 'utf8');
+const fx = (n: string) => readFileSync(`tests/fixtures/pgn/${n}.pgn`, 'utf8').split('\r\n').join('\n');
 const CHESSCOM = fx('chesscom');
 const LICHESS = fx('lichess');
 const CHESS960 = fx('chess960');
@@ -111,16 +112,99 @@ describe('importPgnText', () => {
 
 describe('userColor', () => {
   const g = ok(LICHESS);
-  test('matches case-insensitively', () => expect(userColor(g, { lichess: 'delta_test' })).toBe('b'));
-  test('white side', () => expect(userColor(g, { lichess: 'GAMMA_TEST' })).toBe('w'));
+  const L = (lichess: string[] = [], chesscom: string[] = []) => ({ chesscom, lichess });
+  test('matches case-insensitively', () => expect(userColor(g, L(['delta_test']))).toBe('b'));
+  test('white side', () => expect(userColor(g, L(['GAMMA_TEST']))).toBe('w'));
   test('uses the username for the matching site only', () => {
-    expect(userColor(g, { chesscom: 'gamma_test' })).toBeNull();
-    expect(userColor(ok(GOOD), { chesscom: 'betatest', lichess: 'alphatest' })).toBe('b');
+    expect(userColor(g, L([], ['gamma_test']))).toBeNull();
+    expect(userColor(ok(GOOD), L(['alphatest'], ['betatest']))).toBe('b');
   });
   test('play games: user is the side named You', () => {
     const w = { ...g, source: 'play' as const, white: 'You', black: 'Stockfish level 3' };
-    expect(userColor(w, {})).toBe('w');
-    expect(userColor({ ...w, white: 'Stockfish level 3', black: 'You' }, {})).toBe('b');
+    expect(userColor(w, L())).toBe('w');
+    expect(userColor({ ...w, white: 'Stockfish level 3', black: 'You' }, L())).toBe('b');
   });
-  test('no match gives null', () => expect(userColor(g, {})).toBeNull());
+  test('no match gives null', () => expect(userColor(g, L())).toBeNull());
+  test('userColor matches any listed name, case-insensitive', () => {
+    expect(userColor(ok(GOOD), { chesscom: ['old_alice', 'BETATEST'], lichess: [] })).toBe('b');
+    expect(userColor(ok(GOOD), { chesscom: ['old_alice'], lichess: [] })).toBeNull();
+  });
+});
+
+describe('endReason', () => {
+  const tagged = (termination: string | undefined, sanMoves = ['e4', 'e5']) =>
+    ({ termination, sanMoves } as ImportedGame);
+  test.each([
+    ['alice won on time', 'timeout'],
+    ['Time forfeit', 'timeout'],
+    ['bob won by resignation', 'resignation'],
+    ['Game drawn by repetition', 'repetition'],
+    ['Game drawn by agreement', 'agreement'],
+    ['Game drawn by stalemate', 'stalemate'],
+    ['Game drawn by insufficient material', 'insufficient'],
+    ['Game drawn by the fifty-move rule', 'fifty-move'],
+    ['Abandoned', 'abandoned'],
+    ['Normal', 'other'],
+  ])('%s -> %s', (t, expected) => expect(endReason(tagged(t))).toBe(expected));
+  test('a last SAN ending in # is checkmate whatever the tag says', () => {
+    expect(endReason(tagged('alice won by checkmate', ['e4', 'Qh7#']))).toBe('checkmate');
+    expect(endReason(tagged(undefined, ['e4', 'Qh7#']))).toBe('checkmate');
+  });
+  test('no termination and no mate is other', () => expect(endReason(tagged(undefined))).toBe('other'));
+  describe('"Normal" and missing tags', () => {
+    const g = (termination: string | undefined, result: string, sanMoves: string[], pgn = '') =>
+      ({ termination, result, sanMoves, pgn } as ImportedGame);
+    /** Seeded random play until `pred` holds: a reproducible way to reach rare draws. */
+    const playUntil = (pick: (ms: Move[], r: () => number, ply: number) => Move, pred: (c: Chess) => boolean) => {
+      let seed = 1;
+      const r = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+      const c = new Chess();
+      for (let ply = 0; !pred(c); ply++) c.move(pick(c.moves({ verbose: true }), r, ply));
+      return c.history();
+    };
+    const STALEMATE = ['e3', 'a5', 'Qh5', 'Ra6', 'Qxa5', 'h5', 'h4', 'Rah6', 'Qxc7', 'f6', 'Qxd7+', 'Kf7', 'Qxb7', 'Qd3',
+      'Qxb8', 'Qh7', 'Qxc8', 'Kg6', 'Qe6'];
+    const THREEFOLD = ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8'];
+
+    test('decisive and mate -> checkmate', () => expect(endReason(g('Normal', '1-0', ['e4', 'Qh7#']))).toBe('checkmate'));
+    test('decisive and not mate -> resignation', () => {
+      expect(endReason(g('Normal', '0-1', ['e4', 'e5']))).toBe('resignation');
+      expect(endReason(g('Normal', '1-0', ['e4', 'e5']))).toBe('resignation');
+    });
+    test('drawn by stalemate', () => expect(endReason(g('Normal', '1/2-1/2', STALEMATE))).toBe('stalemate'));
+    test('drawn by threefold repetition', () => expect(endReason(g('Normal', '1/2-1/2', THREEFOLD))).toBe('repetition'));
+    test('drawn by insufficient material', () => {
+      const moves = playUntil((ms, r) => {
+        const caps = ms.filter(m => m.captured);
+        const from = caps.length && r() < 0.9 ? caps : ms;
+        return from[Math.floor(r() * from.length)];
+      }, c => c.isInsufficientMaterial());
+      expect(endReason(g('Normal', '1/2-1/2', moves))).toBe('insufficient');
+    });
+    test('drawn by the fifty-move rule', () => {
+      const moves = playUntil((ms, r, ply) => {
+        const quiet = ms.filter(m => !m.captured && m.piece !== 'p');
+        const from = quiet.length && ply > 20 ? quiet : ms;
+        return from[Math.floor(r() * from.length)];
+      }, c => Number(c.fen().split(' ')[4]) >= 100 && !c.isThreefoldRepetition() && !c.isInsufficientMaterial());
+      expect(endReason(g('Normal', '1/2-1/2', moves))).toBe('fifty-move');
+    });
+    test('any other draw -> agreement', () => expect(endReason(g('Normal', '1/2-1/2', ['e4', 'e5']))).toBe('agreement'));
+    test('Normal with an unknown result stays other', () => expect(endReason(g('Normal', '*', ['e4']))).toBe('other'));
+    test('a v1 record without a termination field reads the tag from its pgn', () => {
+      const v1 = g(undefined, '0-1', ['e4', 'e5'], '[Result "0-1"]\n[Termination "alice won by resignation"]\n\n1. e4 e5 0-1');
+      expect(endReason(v1)).toBe('resignation');
+      const lichess = g(undefined, '1/2-1/2', THREEFOLD, '[Result "1/2-1/2"]\n[Termination "Normal"]\n\n1. Nf3 Nf6 1/2-1/2');
+      expect(endReason(lichess)).toBe('repetition');
+    });
+    test.each([
+      ['Time forfeit', 'timeout'],
+      ['White resigns', 'resignation'],
+      ['Black resigns', 'resignation'],
+    ])("the play page's %s tag -> %s", (t, expected) => expect(endReason(g(t, '1-0', ['e4']))).toBe(expected));
+  });
+  test('parseGame keeps the Termination tag', () => {
+    const g = ok('[Termination "bob won by resignation"]\n[Result "0-1"]\n\n1. e4 e5 0-1');
+    expect(g.termination).toBe('bob won by resignation');
+  });
 });

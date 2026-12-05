@@ -12,3 +12,4 @@ public/stockfish/
 
 # Local tool config
 .claude/
+.superpowers/
