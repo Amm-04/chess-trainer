@@ -63,19 +63,31 @@ function peak(data: CachedProfile, cls: RatedClass): number | undefined {
   return pts?.length ? Math.max(...pts.map(p => p.rating)) : undefined;
 }
 
+/** The URL if it parses as https, else undefined: profile data comes from the sites' APIs, unchecked. */
+function httpsUrl(u: string | undefined): string | undefined {
+  if (!u) return undefined;
+  try {
+    return new URL(u).protocol === 'https:' ? u : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function ProfileCard({ site, username, state }: { site: Site; username: string; state: ProfileState }) {
   const { data, error, loading, refreshing, refresh } = state;
   const p = data?.profile;
   const name = SITE_NAME[site];
   const f = flag(p?.country);
   const [failedAvatar, setFailedAvatar] = useState<string | undefined>(undefined);
+  const avatarUrl = httpsUrl(p?.avatarUrl);
+  const profileUrl = httpsUrl(p?.url);
   return (
     <Card aria-label={`${name} profile`} className="flex min-w-0 flex-col gap-4 p-5">
       <header className="flex items-center gap-3">
-        {p?.avatarUrl && failedAvatar !== p.avatarUrl
+        {avatarUrl && failedAvatar !== avatarUrl
           ? (
-            <img src={p.avatarUrl} alt="" referrerPolicy="no-referrer" loading="lazy"
-              onError={() => setFailedAvatar(p.avatarUrl)}
+            <img src={avatarUrl} alt="" referrerPolicy="no-referrer" loading="lazy"
+              onError={() => setFailedAvatar(avatarUrl)}
               className="size-11 shrink-0 rounded-md border border-line object-cover" />
           )
           : (
@@ -86,9 +98,9 @@ export function ProfileCard({ site, username, state }: { site: Site; username: s
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-xs text-muted">{name}</span>
           <span className="flex min-w-0 items-center gap-2">
-            {p ? (
-              <a href={p.url} target="_blank" rel="noreferrer" className="truncate font-semibold text-fg hover:underline">{p.username || username}</a>
-            ) : <span className="truncate font-semibold text-fg">{username}</span>}
+            {p && profileUrl ? (
+              <a href={profileUrl} target="_blank" rel="noreferrer" className="truncate font-semibold text-fg hover:underline">{p.username || username}</a>
+            ) : <span className="truncate font-semibold text-fg">{p?.username || username}</span>}
             {f && <span title={p!.country} aria-label={`Country ${p!.country}`}>{f}</span>}
           </span>
         </div>
