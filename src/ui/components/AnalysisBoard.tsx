@@ -13,7 +13,8 @@ const SHOWN_PLIES = 10;
 interface Props {
   fen: string;
   orientation: 'white' | 'black';
-  engine: Engine;
+  /** Read for each search (from effects only), so a failed engine is replaced. */
+  engine: () => Engine;
   onClose: () => void;
 }
 
@@ -43,7 +44,7 @@ export default function AnalysisBoard({ fen: startFen, orientation, engine, onCl
     const show = (lines: EngineLine[]) => {
       if (!ctrl.signal.aborted && lines.length > 0) setResult({ fen, lines });
     };
-    engine.analyse(fen, { infinite: true, multiPV: 3 }, show, ctrl.signal)
+    engine().analyse(fen, { infinite: true, multiPV: 3 }, show, ctrl.signal)
       .then(show)
       .catch((e: unknown) => {
         if (ctrl.signal.aborted || (e as { name?: string })?.name === 'AbortError') return;

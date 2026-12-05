@@ -51,7 +51,7 @@ beforeEach(async () => {
 describe('usePlayGame', () => {
   test('user move triggers engine reply; undo reverts both', async () => {
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     let ok = false;
     act(() => { ok = result.current.userMove('e2', 'e4'); });
@@ -67,7 +67,7 @@ describe('usePlayGame', () => {
 
   test('level 8 asks the engine for its bestmove at Skill Level 14', async () => {
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 8, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
@@ -77,7 +77,7 @@ describe('usePlayGame', () => {
 
   test('a multi-line level analyses at full strength and picks among the lines', async () => {
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 5, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
@@ -86,7 +86,7 @@ describe('usePlayGame', () => {
 
   test('engine plays first when user is Black; undo keeps its first move', async () => {
     const engine = new ScriptedEngine(['e2e4', 'g1f3']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('b', 10, null));
     await waitFor(() => expect(result.current.history).toEqual(['e4']));
     expect(result.current.userColor).toBe('b');
@@ -98,7 +98,7 @@ describe('usePlayGame', () => {
 
   test('checkmate detected and game saved', async () => {
     const engine = new ScriptedEngine(['e7e5', 'd8h4']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     act(() => { result.current.userMove('f2', 'f3'); });
     await waitFor(() => expect(result.current.history).toHaveLength(2));
@@ -120,7 +120,7 @@ describe('usePlayGame', () => {
 
   test('resign after moves sets status, result and saves', async () => {
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 2, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.history).toHaveLength(2));
@@ -137,7 +137,7 @@ describe('usePlayGame', () => {
   test('engine failure is exposed and newGame recovers', async () => {
     const engine = new ScriptedEngine();
     engine.handler = async () => { throw new EngineError('boom'); };
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 5, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.engineError).toBe('boom'));
@@ -147,12 +147,28 @@ describe('usePlayGame', () => {
     expect(result.current.history).toEqual([]);
   });
 
+  test('newGame re-reads the engine getter, so a dead engine is replaced', async () => {
+    const dead = new ScriptedEngine();
+    dead.handler = async () => { throw new EngineError('The chess engine stopped unexpectedly.'); };
+    const fresh = new ScriptedEngine(['e7e5']);
+    let current: Engine = dead;
+    const { result } = renderHook(() => usePlayGame(() => current));
+    act(() => result.current.newGame('w', 10, null));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.engineError).toBeDefined());
+    current = fresh; // what getSharedEngine() returns once the old worker has failed
+    act(() => result.current.newGame('w', 10, null));
+    act(() => { result.current.userMove('e2', 'e4'); });
+    await waitFor(() => expect(result.current.history).toEqual(['e4', 'e5']));
+    expect(fresh.calls).toHaveLength(1);
+  });
+
   test('stale engine reply is ignored after newGame', async () => {
     const engine = new ScriptedEngine();
     let release!: (l: EngineLine[]) => void;
     let seen: AbortSignal | undefined;
     engine.handler = (signal) => { seen = signal; return new Promise(r => { release = r; }); };
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 5, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.thinking).toBe(true));
@@ -166,7 +182,7 @@ describe('usePlayGame', () => {
   test('undo while thinking takes back only the user move', async () => {
     const engine = new ScriptedEngine();
     engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 5, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.thinking).toBe(true));
@@ -178,7 +194,7 @@ describe('usePlayGame', () => {
   test('a failing save sets saveError, cleared by newGame', async () => {
     failSave.on = true;
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 2, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.history).toHaveLength(2));
@@ -200,7 +216,7 @@ describe('usePlayGame timed', () => {
 
   test('unlimited games have no clock', () => {
     const engine = new ScriptedEngine();
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     expect(result.current.clock).toBeNull();
     expect(result.current.timeControl).toBeNull();
@@ -209,7 +225,7 @@ describe('usePlayGame timed', () => {
   test('1+0: clock starts after White\'s first move, engine thinks with a budget, user flags', async () => {
     fakeClock();
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     expect(result.current.timeControl).toEqual(ONE_MINUTE);
     expect(result.current.clock).toEqual({ white: 60000, black: 60000, running: null, low: { w: false, b: false } });
@@ -250,7 +266,7 @@ describe('usePlayGame timed', () => {
     const engine = new ScriptedEngine();
     let seen: AbortSignal | undefined;
     engine.handler = (signal) => { seen = signal; return new Promise(() => {}); };
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 5, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     expect(engine.calls[0].opts).toEqual({ depth: 5, multiPV: 2, movetime: 2000 });
@@ -264,7 +280,7 @@ describe('usePlayGame timed', () => {
   test('undo is a no-op in timed games', async () => {
     fakeClock();
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     await advance(2000);
@@ -276,7 +292,7 @@ describe('usePlayGame timed', () => {
   test('a timed game\'s PGN carries %clk comments and still imports', async () => {
     fakeClock();
     const engine = new ScriptedEngine(['e7e5', 'b8c6']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, { initialMs: 180000, incrementMs: 2000 }));
     act(() => { result.current.userMove('e2', 'e4'); });
     await advance(8000); // budget 180000/30 + 0.8 x 2000 = 7600 ms; plays after 0.8 of that
@@ -294,7 +310,7 @@ describe('usePlayGame timed', () => {
   test('a new game cancels the running clock', async () => {
     fakeClock();
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
@@ -312,7 +328,7 @@ describe('usePlayGame timed: robustness', () => {
     fakeClock();
     const engine = new ScriptedEngine();
     engine.handler = async () => { throw new EngineError('boom'); };
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     await advance(0);
@@ -332,7 +348,7 @@ describe('usePlayGame timed: robustness', () => {
     fakeClock();
     const engine = new ScriptedEngine();
     engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     // a hidden tab's timers are throttled: time passes without the ticker running
@@ -347,7 +363,7 @@ describe('usePlayGame timed: robustness', () => {
     fakeClock();
     const engine = new ScriptedEngine();
     engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, { initialMs: 2, incrementMs: 0 }));
     act(() => { result.current.userMove('e2', 'e4'); });
     expect(engine.calls[0].opts.movetime).toBe(1);
@@ -358,14 +374,14 @@ describe('usePlayGame sounds', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   test("'start' on a new game", () => {
-    const { result } = renderHook(() => usePlayGame(new ScriptedEngine()));
+    const { result } = renderHook(() => usePlayGame(() => new ScriptedEngine()));
     act(() => result.current.newGame('w', 10, null));
     expect(sounds()).toEqual(['start']);
   });
 
   test("a mating move plays 'checkmate' and not 'end'", async () => {
     const engine = new ScriptedEngine(['e7e5', 'd8h4']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     act(() => { result.current.userMove('f2', 'f3'); });
     await waitFor(() => expect(result.current.history).toHaveLength(2));
@@ -377,7 +393,7 @@ describe('usePlayGame sounds', () => {
 
   test("'end' on resign", async () => {
     const engine = new ScriptedEngine(['e7e5']);
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     await waitFor(() => expect(result.current.history).toHaveLength(2));
@@ -390,7 +406,7 @@ describe('usePlayGame sounds', () => {
     fakeClock();
     const engine = new ScriptedEngine();
     engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, ONE_MINUTE));
     act(() => { result.current.userMove('e2', 'e4'); });
     await advance(60100);
@@ -403,7 +419,7 @@ describe('usePlayGame sounds', () => {
     const engine = new ScriptedEngine();
     let n = 0;
     engine.handler = () => (n++ === 0 ? Promise.resolve([line('e7e5')]) : new Promise(() => {}));
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, { initialMs: 20000, incrementMs: 0 }));
     act(() => { result.current.userMove('e2', 'e4'); });
     await advance(1000);
@@ -429,7 +445,7 @@ describe("'illegal' sound", () => {
   const illegal = () => sounds().filter(s => s === 'illegal').length;
 
   test("a rejected move on the user's turn plays 'illegal'", () => {
-    const { result } = renderHook(() => usePlayGame(new ScriptedEngine(['e7e5'])));
+    const { result } = renderHook(() => usePlayGame(() => new ScriptedEngine(['e7e5'])));
     act(() => result.current.newGame('w', 10, null));
     let ok = true;
     act(() => { ok = result.current.userMove('e2', 'e5'); });
@@ -442,7 +458,7 @@ describe("'illegal' sound", () => {
   test('no sound while the engine thinks or after the game is over', async () => {
     const engine = new ScriptedEngine();
     engine.handler = () => new Promise(() => {});
-    const { result } = renderHook(() => usePlayGame(engine));
+    const { result } = renderHook(() => usePlayGame(() => engine));
     act(() => result.current.newGame('w', 10, null));
     act(() => { result.current.userMove('e2', 'e4'); });
     expect(result.current.thinking).toBe(true);

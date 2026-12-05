@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import { analyzeGame } from '../../analysis/analyzeGame';
 import { refreshBackgroundAnalysis } from '../../analysis/backgroundAnalyzer';
@@ -28,7 +28,9 @@ import PlayerBar from '../play/PlayerBar';
 type Phase = 'loading' | 'notFound' | 'needColor' | 'running' | 'idle' | 'error';
 
 interface Props {
-  gameId: string; engine: Engine; navigate: (page: Page) => void;
+  gameId: string; navigate: (page: Page) => void;
+  /** Read at each run (in effects only), so Retry after a failure gets a fresh engine (see getSharedEngine). */
+  engine: () => Engine;
   /** Position to open at (e.g. an example mistake from Account); clamped to the game. Default 0. */
   ply?: number;
 }
@@ -93,6 +95,9 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
   const [tryFen, setTryFen] = useState<string | null>(null);
   const [flipped, setFlipped] = useState(false);
   const cancelRef = useRef<(() => void) | null>(null);
+  const engineGetter = useRef(engine);
+  engineGetter.current = engine;
+  const getEngine = useCallback(() => engineGetter.current(), []);
 
   const startRun = (g: ImportedGame) => {
     // The analysis board holds the shared engine with an endless search; close it first.
@@ -146,7 +151,7 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
       if (live()) setSaveError("Couldn't save the analysis. It will be redone next time.");
     });
 
-    analyzeGame({ gameId: game.id, sanMoves: game.sanMoves, userColor: color }, engine, {
+    analyzeGame({ gameId: game.id, sanMoves: game.sanMoves, userColor: color }, getEngine(), {
       depth: settings.depth,
       signal: ctrl.signal,
       explainer: explainerFor(color),
@@ -172,7 +177,7 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
       setPhase('error');
     });
     return () => { ctrl.abort(); cancelRef.current = null; };
-  }, [run, game, gameId, color, engine, settings.depth]);
+  }, [run, game, gameId, color, getEngine, settings.depth]);
 
   // Kept with the game it belongs to, so a new game never shows the previous one's name while loading.
   const [openingOf, setOpeningOf] = useState<{ gameId: string; opening: Opening | null } | null>(null);
@@ -391,7 +396,7 @@ export default function ReviewPage({ gameId, engine, navigate, ply: initialPly =
         {notices}
       </div>
       {tryFen !== null ? (
-        <AnalysisBoard fen={tryFen} orientation={orientation} engine={engine} onClose={() => setTryFen(null)} />
+        <AnalysisBoard fen={tryFen} orientation={orientation} engine={getEngine} onClose={() => setTryFen(null)} />
       ) : (
         <div className="mx-auto grid w-full max-w-[1320px] gap-5 pt-4 md:gap-6 md:p-6 md:pt-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start xl:gap-8">
           <div className="mx-auto flex w-full min-w-0 flex-col gap-3 md:max-w-[calc(100dvh-11rem)] xl:mx-0 xl:w-full xl:justify-self-end">

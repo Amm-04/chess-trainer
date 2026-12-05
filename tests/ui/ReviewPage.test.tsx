@@ -81,7 +81,7 @@ function setUsername(name: string) {
 }
 
 function renderReview(engine: Engine) {
-  return render(<ReviewPage gameId="g" engine={engine} navigate={vi.fn()} />);
+  return render(<ReviewPage gameId="g" engine={() => engine} navigate={vi.fn()} />);
 }
 
 const board = () => screen.getByTestId('board');
@@ -213,6 +213,21 @@ describe('ReviewPage', () => {
     engine.fail = null;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitComplete();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('Retry re-reads the engine getter, so a dead engine is replaced', async () => {
+    setUsername('bob_test');
+    const dead = new ControlledEngine(scholarFixture().map);
+    dead.fail = new EngineError('The chess engine stopped unexpectedly.');
+    const fresh = new ControlledEngine(scholarFixture().map);
+    let current = dead;
+    render(<ReviewPage gameId="g" engine={() => current} navigate={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chess engine stopped unexpectedly.');
+    current = fresh; // what getSharedEngine() returns once the old worker has failed
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitComplete();
+    expect(fresh.calls.length).toBeGreaterThan(0);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -377,7 +392,7 @@ describe('ReviewPage', () => {
     const a = await analyzeGame({ gameId: 'g', sanMoves: SCHOLAR, userColor: 'b' },
       new FakeEngine(scholarFixture().map), { depth: 16 });
     await saveAnalysis(a);
-    render(<ReviewPage gameId="g" ply={6} engine={new ControlledEngine(new Map())} navigate={vi.fn()} />);
+    render(<ReviewPage gameId="g" ply={6} engine={() => new ControlledEngine(new Map())} navigate={vi.fn()} />);
     await waitFor(() => expect(board()).toHaveAttribute('data-fen', scholarFixture().fens[6]));
     expect(screen.getByRole('button', { name: 'Nf6??' })).toHaveAttribute('aria-current', 'true');
   });
@@ -387,14 +402,14 @@ describe('ReviewPage', () => {
     await saveGames([{ ...GAME, id: 'h', black: 'carol_test', sanMoves: ['d4', 'd5', 'c4'] }]);
     const engine = new ControlledEngine(new Map());
     engine.limit = 0; // analysis never finishes; only the header matters here
-    const { rerender } = render(<ReviewPage gameId="g" engine={engine} navigate={vi.fn()} />);
+    const { rerender } = render(<ReviewPage gameId="g" engine={() => engine} navigate={vi.fn()} />);
     const first = await waitFor(() => {
       const el = document.querySelector('[data-slot="opening"]');
       expect(el).not.toBeNull();
       return el!.textContent;
     });
     vi.mocked(loadOpenings).mockReturnValueOnce(new Promise(() => {})); // the next game's names never arrive
-    rerender(<ReviewPage gameId="h" engine={engine} navigate={vi.fn()} />);
+    rerender(<ReviewPage gameId="h" engine={() => engine} navigate={vi.fn()} />);
     await screen.findByRole('heading', { name: 'alice_test vs carol_test' });
     expect(first).not.toBe('');
     expect(document.querySelector('[data-slot="opening"]')).toBeNull();

@@ -1,7 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { Toaster } from 'sonner';
 import { useBackgroundAnalyzer } from './analysis/backgroundAnalyzer';
-import type { Engine } from './engine/engine';
 import { getSharedEngine } from './engine/sharedEngine';
 import { useSoundSettings } from './sound/sounds';
 import { useSettings } from './storage/SettingsContext';
@@ -36,17 +35,9 @@ export default function App() {
   const [settings] = useSettings();
   const analysis = useBackgroundAnalyzer();
   const [page, setPage] = useState<Page>({ name: 'play' });
-  const [engine, setEngine] = useState<Engine | null>(null);
-  const needsEngine = (p: Page) => p.name === 'play' || p.name === 'review';
-  // The shared engine is created in an effect or handler (never during render) when a page needs it.
-  // Re-read on every navigation, so a page opened after the worker failed gets a fresh engine.
-  useEffect(() => {
-    if (needsEngine(page)) setEngine(getSharedEngine());
-  }, []); // first page only; navigate() handles the rest
-  const navigate = (p: Page) => {
-    if (needsEngine(p)) setEngine(getSharedEngine());
-    setPage(p);
-  };
+  // Play and Review get the shared engine's getter and call it from effects and handlers (never during
+  // render), at each new game or run, so a failed worker is replaced by a fresh one.
+  const navigate = (p: Page) => setPage(p);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   useShortcutsKey(openShortcuts);
@@ -61,7 +52,7 @@ export default function App() {
           : undefined}
         onShortcuts={openShortcuts}
       >
-        {page.name === 'play' && engine && <PlayPage engine={engine} navigate={navigate} />}
+        {page.name === 'play' && <PlayPage engine={getSharedEngine} navigate={navigate} />}
         {page.name === 'library' && (
           <Suspense fallback={<LibrarySkeleton />}>
             <LibraryPage key={`${page.opening ?? ''}:${page.openingSide ?? ''}:${page.includeComputer ?? ''}`} navigate={navigate}
@@ -69,9 +60,9 @@ export default function App() {
               analysisDone={analysis.done} />
           </Suspense>
         )}
-        {page.name === 'review' && engine && (
+        {page.name === 'review' && (
           <Suspense fallback={<ReviewSkeleton />}>
-            <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={engine} navigate={navigate} />
+            <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={getSharedEngine} navigate={navigate} />
           </Suspense>
         )}
         {page.name === 'account' && (

@@ -59,7 +59,14 @@ function today(): string {
   return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
 }
 
-export function usePlayGame(engine: Engine) {
+/**
+ * `getEngine` is read at each new game, so a failed engine is replaced by a fresh one
+ * (getSharedEngine does that); call it only from handlers, never during render.
+ */
+export function usePlayGame(getEngine: () => Engine) {
+  const engineGetter = useRef(getEngine);
+  engineGetter.current = getEngine;
+  const engineRef = useRef<Engine | null>(null);
   const chess = useRef<Chess | null>(null);
   chess.current ??= new Chess();
   const [, setTick] = useState(0);
@@ -214,6 +221,7 @@ export function usePlayGame(engine: Engine) {
   };
 
   const runEngine = async () => {
+    const engine = engineRef.current!;
     const myGen = gen.current;
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -288,12 +296,14 @@ export function usePlayGame(engine: Engine) {
     setEngineError(undefined);
     setSavedGameId(undefined);
     setSaveError(undefined);
+    const engine = engineGetter.current();
+    engineRef.current = engine;
     engine.newGame();
     playSound('start');
     refresh();
     if (c === 'b') void runEngine();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine]);
+  }, []);
 
   const userMove = (from: string, to: string, promotion?: string): boolean => {
     if (thinking || resigned || statusOf() !== 'playing' || chess.current!.turn() !== cfg.current.color) return false;

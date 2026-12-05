@@ -42,7 +42,7 @@ function setLevel10() {
 describe('PlayPage', () => {
   test('shows board and level control, and offers review after checkmate', async () => {
     const navigate = vi.fn();
-    render(<PlayPage engine={new ScriptedEngine(['e7e5', 'd8h4'])} navigate={navigate} />);
+    render(<PlayPage engine={() => new ScriptedEngine(['e7e5', 'd8h4'])} navigate={navigate} />);
 
     setLevel10();
     fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
@@ -64,7 +64,7 @@ describe('PlayPage', () => {
   });
 
   test('holds the engine only while a game is in progress, including between moves', async () => {
-    render(<PlayPage engine={new ScriptedEngine(['e7e5', 'd8h4'])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine(['e7e5', 'd8h4'])} navigate={vi.fn()} />);
     expect(engineHeld()).toBe(false); // the setup screen leaves it to the background analyzer
     setLevel10();
     fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
@@ -79,7 +79,7 @@ describe('PlayPage', () => {
   });
 
   test('choosing 3+2 then New game shows two clocks reading 3:00', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: '3+2' }));
     expect(screen.getByRole('button', { name: '3+2' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
@@ -89,7 +89,7 @@ describe('PlayPage', () => {
   });
 
   test('a custom time control uses the minutes and increment entered', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '7' } });
     fireEvent.change(screen.getByLabelText('Increment (seconds)'), { target: { value: '4' } });
@@ -98,7 +98,7 @@ describe('PlayPage', () => {
   });
 
   test('Undo is absent in a timed game and present in an Unlimited one', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: '5+0' }));
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
@@ -115,7 +115,7 @@ describe('PlayPage', () => {
   });
 
   test('resigning (after confirming) shows the game-over dialog with Review this game', async () => {
-    render(<PlayPage engine={new ScriptedEngine(['e7e5'])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine(['e7e5'])} navigate={vi.fn()} />);
     setLevel10();
     fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
@@ -134,7 +134,7 @@ describe('PlayPage', () => {
   });
 
   test('cancelling the resign dialog keeps playing', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
     fireEvent.click(screen.getByRole('button', { name: 'Resign' }));
@@ -144,7 +144,7 @@ describe('PlayPage', () => {
   });
 
   test('F flips the board; the mute toggle flips the muted setting', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     const top = () => screen.getAllByTestId('player-bar')[0];
     expect(top()).toHaveTextContent('Stockfish');
     fireEvent.keyDown(window, { key: 'f' });
@@ -159,13 +159,13 @@ describe('PlayPage', () => {
   });
 
   test('icon buttons explain themselves in a tooltip on keyboard focus', async () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     act(() => screen.getByRole('button', { name: 'Flip board' }).focus());
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Flip board (F)');
   });
 
   test('the level slider shows a strength hint', () => {
-    render(<PlayPage engine={new ScriptedEngine([])} navigate={vi.fn()} />);
+    render(<PlayPage engine={() => new ScriptedEngine([])} navigate={vi.fn()} />);
     setLevel10();
     expect(screen.getByText('Full-strength Stockfish.')).toBeInTheDocument();
   });

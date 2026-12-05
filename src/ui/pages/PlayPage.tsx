@@ -56,7 +56,8 @@ function IconButton({ label, hint, pressed, onClick, children }: {
   );
 }
 
-interface Props { engine: Engine; navigate: (page: Page) => void }
+/** `engine` is read at each new game, so a failed engine is replaced (see getSharedEngine). */
+interface Props { engine: () => Engine; navigate: (page: Page) => void }
 
 export default function PlayPage({ engine, navigate }: Props) {
   const game = usePlayGame(engine);
