@@ -4,6 +4,7 @@ import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EngineLine } from '../../src/analysis/types';
 import type { Engine } from '../../src/engine/engine';
+import { engineHeld } from '../../src/engine/foreground';
 import { store } from '../../src/storage/db';
 import PlayPage from '../../src/ui/pages/PlayPage';
 
@@ -60,6 +61,21 @@ describe('PlayPage', () => {
     expect(dialog).toHaveTextContent('by checkmate');
     fireEvent.click(review);
     expect(navigate).toHaveBeenCalledWith({ name: 'review', gameId: expect.stringMatching(/^play:/) });
+  });
+
+  test('holds the engine only while a game is in progress, including between moves', async () => {
+    render(<PlayPage engine={new ScriptedEngine(['e7e5', 'd8h4'])} navigate={vi.fn()} />);
+    expect(engineHeld()).toBe(false); // the setup screen leaves it to the background analyzer
+    setLevel10();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlimited' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    expect(engineHeld()).toBe(true);
+    fireEvent.click(screen.getByText('play f3'));
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Move list' })).toHaveTextContent('e5'));
+    expect(engineHeld()).toBe(true); // the user's turn: still held
+    fireEvent.click(screen.getByText('play g4'));
+    await screen.findByRole('dialog');
+    expect(engineHeld()).toBe(false);
   });
 
   test('choosing 3+2 then New game shows two clocks reading 3:00', () => {

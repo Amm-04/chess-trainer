@@ -59,7 +59,6 @@ function IconButton({ label, hint, pressed, onClick, children }: {
 interface Props { engine: Engine; navigate: (page: Page) => void }
 
 export default function PlayPage({ engine, navigate }: Props) {
-  useHoldEngine();
   const game = usePlayGame(engine);
   const [settings, patchSettings] = useSettings();
   const [setup, setSetup] = useState<SetupValue>(DEFAULT_SETUP);
@@ -73,6 +72,9 @@ export default function PlayPage({ engine, navigate }: Props) {
   const playing = started && game.status === 'playing';
   const over = started && !playing;
   const timed = game.timeControl !== null;
+  // Hold the engine for the whole game (between moves too), not on the setup screen or after the end,
+  // so the background analyzer can use it then.
+  useHoldEngine(playing || game.thinking);
 
   // F flips the board, unless the user is typing somewhere
   useEffect(() => {
