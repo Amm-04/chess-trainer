@@ -1,5 +1,6 @@
 import { Chess, type Move, type Square } from 'chess.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { refreshBackgroundAnalysis } from '../analysis/backgroundAnalyzer';
 import type { Color } from '../analysis/types';
 import { canMate } from '../chess/material';
 import { tcToTag, type TimeControl } from '../chess/timeControl';
@@ -151,6 +152,7 @@ export function usePlayGame(getEngine: () => Engine) {
       const game = parsed.game;
       game.id = `play:${Date.now()}`;
       await saveGames([game]);
+      refreshBackgroundAnalysis(); // queue the new game; the hold was released before the save landed
       if (gen.current === myGen) setSavedGameId(game.id);
     } catch {
       fail();
