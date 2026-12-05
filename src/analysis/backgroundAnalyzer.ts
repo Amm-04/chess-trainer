@@ -3,7 +3,7 @@ import { EngineError, NoAnalysisError, type Engine } from '../engine/engine';
 import { engineHeld, onEngineHeldChange } from '../engine/foreground';
 import { getSharedEngine } from '../engine/sharedEngine';
 import { userColor, type ImportedGame } from '../import/pgn';
-import { listAnalysedGameIds, listGames, saveAnalysis } from '../storage/db';
+import { getGame, listAnalysedGameIds, listGames, saveAnalysis } from '../storage/db';
 import { useSettings } from '../storage/SettingsContext';
 import { loadSettings, type UsernameLists } from '../storage/settings';
 import { analyzeGame } from './analyzeGame';
@@ -41,6 +41,8 @@ export interface AnalyzerDeps {
   listGames: () => Promise<ImportedGame[]>;
   analysedIds: () => Promise<Set<string>>;
   save: (a: GameAnalysis) => Promise<void>;
+  /** Checked before saving, so a game deleted mid-analysis leaves no orphan analysis behind. */
+  gameExists: (id: string) => Promise<boolean>;
   names: () => UsernameLists;
   enabled: () => boolean;
 }
@@ -113,6 +115,8 @@ export function createBackgroundAnalyzer(deps: AnalyzerDeps): BackgroundAnalyzer
             depth: BACKGROUND_DEPTH, explainer: explainerFor(color), signal: ctrl.signal,
           });
           if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          if (!(await deps.gameExists(g.id))) { rescan = true; break; } // deleted: recount without it
+          if (disposed) return;
           try {
             await deps.save(a);
           } catch {
@@ -195,6 +199,7 @@ function appAnalyzer(): BackgroundAnalyzer {
     listGames,
     analysedIds: listAnalysedGameIds,
     save: saveAnalysis,
+    gameExists: async id => (await getGame(id)) !== undefined,
     names: () => latest.names,
     enabled: () => latest.enabled,
   }));

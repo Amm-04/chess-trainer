@@ -63,6 +63,7 @@ function setup(games: ImportedGame[], analysed: string[] = []): Harness {
     listGames: async () => [...h.games],
     analysedIds: async () => new Set(h.analysed),
     save: async a => { if (h.saveError) throw h.saveError; h.saved.push(a); if (a.complete) h.analysed.add(a.gameId); h.onSave?.(a); },
+    gameExists: async id => h.games.some(g => g.id === id),
     names: () => h.settings.names,
     enabled: () => h.settings.enabled,
   });
@@ -191,6 +192,15 @@ describe('background analyzer', () => {
     await settle(h, 'done');
     expect(h.saved.map(a => a.gameId)).toEqual(['newer', 'older']);
     expect(h.analyzer.status().error).toBeUndefined();
+  });
+
+  test('a game deleted mid-analysis is not saved (no orphan analysis)', async () => {
+    const h = setup([game('newer', '2024.05.02'), game('older', '2024.05.01')]);
+    h.engine.beforeSearch = () => { h.games = h.games.filter(g => g.id !== 'newer'); };
+    h.analyzer.start();
+    await settle(h, 'done');
+    expect(h.saved.map(a => a.gameId)).toEqual(['older']);
+    expect(h.analyzer.status()).toEqual({ state: 'done', done: 1, total: 1, skipped: 0 });
   });
 
   test('refresh() picks up newly imported games', async () => {
