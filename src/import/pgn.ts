@@ -196,9 +196,43 @@ const REASONS: [RegExp, EndReason][] = [
   [/abandon/i, 'abandoned'],
 ];
 
-/** How the game ended: a mating last move wins over the Termination tag's wording. */
+/** A drawn game's final position, replayed: what drew it, or agreement if the position itself didn't. */
+function drawReason(sanMoves: string[]): EndReason {
+  const c = new Chess();
+  try {
+    for (const san of sanMoves) c.move(san);
+  } catch {
+    return 'other';
+  }
+  if (c.isStalemate()) return 'stalemate';
+  if (c.isThreefoldRepetition()) return 'repetition';
+  if (c.isInsufficientMaterial()) return 'insufficient';
+  if (Number(c.fen().split(' ')[4]) >= 100) return 'fifty-move';
+  return 'agreement';
+}
+
+/** Lichess's and the play page's "Normal" says only that the game ended over the board. */
+function normalReason(g: ImportedGame): EndReason {
+  // stored SAN comes from chess.js, so a mating last move always carries '#' (checked by the caller)
+  if (g.result === '1-0' || g.result === '0-1') return 'resignation';
+  if (g.result === '1/2-1/2') return drawReason(g.sanMoves);
+  return 'other';
+}
+
+/** A game's moves never change, so each reason is worked out once (a draw replays the game). */
+const reasonCache = new WeakMap<ImportedGame, EndReason>();
+
+/**
+ * How the game ended: a mating last move wins over the Termination tag's wording. Records saved
+ * before the `termination` field existed fall back to the tag in their PGN.
+ */
 export function endReason(g: ImportedGame): EndReason {
   if (g.sanMoves[g.sanMoves.length - 1]?.endsWith('#')) return 'checkmate';
-  const t = g.termination ?? '';
-  return REASONS.find(([re]) => re.test(t))?.[1] ?? 'other';
+  const cached = reasonCache.get(g);
+  if (cached) return cached;
+  // stored PGNs are LF-normalised on import; TAG_LINE also tolerates a trailing '\r'
+  const t = (g.termination ?? (g.pgn ? parseHeaders(g.pgn).headers.Termination : undefined) ?? '').trim();
+  const reason = REASONS.find(([re]) => re.test(t))?.[1] ?? (/^normal$/i.test(t) ? normalReason(g) : 'other');
+  reasonCache.set(g, reason);
+  return reason;
 }

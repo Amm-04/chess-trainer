@@ -102,7 +102,15 @@ export function usePlayGame(engine: Engine) {
     return chess.current!.turn() === 'w' ? '0-1' : '1-0';
   };
 
-  const buildPgn = (result?: string): string => {
+  /** PGN Termination tag of a finished game, worded so `endReason` reads it back. */
+  const terminationOf = (status: PlayStatus): string | undefined => {
+    if (status === 'playing') return undefined;
+    if (status === 'timeout') return 'Time forfeit';
+    if (status === 'resigned') return `${cfg.current.color === 'w' ? 'White' : 'Black'} resigns`;
+    return 'Normal';
+  };
+
+  const buildPgn = (result?: string, status: PlayStatus = 'playing'): string => {
     const replay = new Chess();
     const sans = chess.current!.history();
     for (const san of sans) replay.move(san);
@@ -115,6 +123,8 @@ export function usePlayGame(engine: Engine) {
     replay.setHeader('Black', color === 'w' ? bot : me);
     replay.setHeader('Result', result ?? '*');
     replay.setHeader('TimeControl', tcToTag(tc));
+    const termination = terminationOf(status);
+    if (termination) replay.setHeader('Termination', termination);
     const pgn = replay.pgn();
     if (!tc) return pgn;
     // chess.js keys comments by position, so repeated positions would share one; write the
@@ -125,11 +135,11 @@ export function usePlayGame(engine: Engine) {
     return `${head}\n\n${[...tokens, result ?? '*'].join(' ')}`;
   };
 
-  const saveFinished = async (result: string, myGen: number) => {
+  const saveFinished = async (result: string, status: PlayStatus, myGen: number) => {
     if (chess.current!.history().length === 0) return; // nothing to save
     const fail = () => { if (gen.current === myGen) setSaveError(SAVE_ERROR); };
     try {
-      const parsed = parseGame(buildPgn(result), 'play');
+      const parsed = parseGame(buildPgn(result, status), 'play');
       if ('error' in parsed) { fail(); return; }
       const game = parsed.game;
       game.id = `play:${Date.now()}`;
@@ -151,7 +161,7 @@ export function usePlayGame(engine: Engine) {
     if (clock.current) clock.current = stopClock(clock.current, Date.now());
     stopTicker();
     if (status !== 'checkmate') playSound('end'); // the mating move already played the checkmate cue
-    void saveFinished(resultOf(status)!, gen.current);
+    void saveFinished(resultOf(status)!, status, gen.current);
     return true;
   };
 
@@ -349,6 +359,6 @@ export function usePlayGame(engine: Engine) {
     userColor, level, status, result: resultOf(status), thinking, engineError, savedGameId, saveError,
     clock: clockView, timeControl, lastMove: lastMove.current,
     newGame, userMove, undo, resign,
-    pgn: () => buildPgn(resultOf(status)),
+    pgn: () => buildPgn(resultOf(status), status),
   };
 }

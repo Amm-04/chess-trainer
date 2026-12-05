@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { clear } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { timeoutResult, usePlayGame } from '../../src/play/usePlayGame';
-import { parseGame } from '../../src/import/pgn';
+import { endReason, parseGame } from '../../src/import/pgn';
 import { EngineError, type AnalyseOptions, type Engine } from '../../src/engine/engine';
 import type { EngineLine } from '../../src/analysis/types';
 import { getGame, store } from '../../src/storage/db';
@@ -113,6 +113,8 @@ describe('usePlayGame', () => {
     });
     expect(saved!.id).toMatch(/^play:\d+$/);
     expect(result.current.pgn()).toContain('[Event "Casual game"]');
+    expect(saved!.pgn).toContain('[Termination "Normal"]');
+    expect(endReason(saved!)).toBe('checkmate');
   });
 
 
@@ -126,7 +128,10 @@ describe('usePlayGame', () => {
     expect(result.current.status).toBe('resigned');
     expect(result.current.result).toBe('0-1');
     await waitFor(() => expect(result.current.savedGameId).toBeDefined());
-    expect((await getGame(result.current.savedGameId!))!.black).toBe('Stockfish level 2');
+    const saved = (await getGame(result.current.savedGameId!))!;
+    expect(saved.black).toBe('Stockfish level 2');
+    expect(saved.termination).toBe('White resigns');
+    expect(endReason(saved)).toBe('resignation');
   });
 
   test('engine failure is exposed and newGame recovers', async () => {
@@ -236,6 +241,8 @@ describe('usePlayGame timed', () => {
     expect(saved!.pgn).toContain('[TimeControl "60"]');
     expect(saved!.pgn).toContain('{[%clk 0:01:00]}');
     expect(saved!.pgn).toContain('{[%clk 0:00:58]}');
+    expect(saved!.termination).toBe('Time forfeit');
+    expect(endReason(saved!)).toBe('timeout');
   });
 
   test('engine flags while thinking: search aborted, game lost on time', async () => {
