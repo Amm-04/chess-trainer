@@ -7,6 +7,7 @@ import { useSettings } from './storage/SettingsContext';
 import PlayPage from './ui/pages/PlayPage';
 import AnalysisStatus, { hasAnalysisStatus } from './ui/shell/AnalysisStatus';
 import AppShell from './ui/shell/AppShell';
+import PageErrorBoundary from './ui/shell/PageErrorBoundary';
 import { AccountSkeleton, LibrarySkeleton, ReviewSkeleton, SettingsSkeleton } from './ui/shell/PageSkeletons';
 import { ShortcutsDialog, useShortcutsKey } from './ui/shell/Shortcuts';
 import Welcome from './ui/shell/Welcome';
@@ -52,29 +53,32 @@ export default function App() {
           : undefined}
         onShortcuts={openShortcuts}
       >
-        {page.name === 'play' && <PlayPage engine={getSharedEngine} navigate={navigate} />}
-        {page.name === 'library' && (
-          <Suspense fallback={<LibrarySkeleton />}>
-            <LibraryPage key={`${page.opening ?? ''}:${page.openingSide ?? ''}:${page.includeComputer ?? ''}`} navigate={navigate}
-              opening={page.opening} openingSide={page.openingSide} includeComputer={page.includeComputer}
-              analysisDone={analysis.done} />
-          </Suspense>
-        )}
-        {page.name === 'review' && (
-          <Suspense fallback={<ReviewSkeleton />}>
-            <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={getSharedEngine} navigate={navigate} />
-          </Suspense>
-        )}
-        {page.name === 'account' && (
-          <Suspense fallback={<AccountSkeleton />}>
-            <AccountPage navigate={navigate} analysis={analysis} />
-          </Suspense>
-        )}
-        {page.name === 'settings' && (
-          <Suspense fallback={<SettingsSkeleton />}>
-            <SettingsPage />
-          </Suspense>
-        )}
+        {/* a page chunk that fails to load (e.g. replaced by a redeploy) shows a reload prompt, not a blank app */}
+        <PageErrorBoundary resetKey={page}>
+          {page.name === 'play' && <PlayPage engine={getSharedEngine} navigate={navigate} />}
+          {page.name === 'library' && (
+            <Suspense fallback={<LibrarySkeleton />}>
+              <LibraryPage key={`${page.opening ?? ''}:${page.openingSide ?? ''}:${page.includeComputer ?? ''}`} navigate={navigate}
+                opening={page.opening} openingSide={page.openingSide} includeComputer={page.includeComputer}
+                analysisDone={analysis.done} />
+            </Suspense>
+          )}
+          {page.name === 'review' && (
+            <Suspense fallback={<ReviewSkeleton />}>
+              <ReviewPage key={`${page.gameId}:${page.ply ?? 0}`} gameId={page.gameId} ply={page.ply} engine={getSharedEngine} navigate={navigate} />
+            </Suspense>
+          )}
+          {page.name === 'account' && (
+            <Suspense fallback={<AccountSkeleton />}>
+              <AccountPage navigate={navigate} analysis={analysis} />
+            </Suspense>
+          )}
+          {page.name === 'settings' && (
+            <Suspense fallback={<SettingsSkeleton />}>
+              <SettingsPage />
+            </Suspense>
+          )}
+        </PageErrorBoundary>
       </AppShell>
       <Welcome refresh={analysis.refresh} navigate={navigate} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
