@@ -8,6 +8,10 @@ A browser chess trainer that runs entirely on your device.
 
 - **Play Stockfish** at 10 difficulty levels, untimed or on a clock: bullet, blitz, rapid and classical presets
   (1+0 up to 30+0) or a custom time control, with a low-time warning.
+- **Train with a coach**: play the AI at any level while a coach rates each of your moves, explains mistakes
+  with arrows on the board (your move, the better move, the opponent's punishing reply), lets you retry or
+  replay the punishing line, warns you of threats and critical moments, and gives hints in three steps.
+  Choose Guide, Coach or Quiet. Training games get an end-of-game report and stay out of your Account stats.
 - **Import games** by fetching your recent games by username (Chess.com / Lichess), pasting PGN, or uploading PGN files.
 - **Library** of your games with search and filters (site, result, time class), each with its opening, result and accuracy.
 - **Move-by-move review** with a rating for each move (Best, Good, Inaccuracy, Mistake, Blunder), the best move,

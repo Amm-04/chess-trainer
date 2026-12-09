@@ -266,17 +266,19 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
 
   const threatNow = style !== 'quiet' && threat?.fen === game.fen && userTurn ? threat.threat : null;
 
+  // the feedback's arrows belong to the position right after the user's move: they go once the AI replies
+  const arrowsOn = showingArrows && (paused || game.fen === judgedMove.current?.fenAfter);
   let arrows: Arrow[] = [];
   const highlights: Partial<Record<string, Highlight>> = {};
   if (!previewFen) {
-    if (showingArrows && feedback) arrows = feedback.arrows.filter(a => focus === null || a.kind === focus);
+    if (arrowsOn && feedback) arrows = feedback.arrows.filter(a => focus === null || a.kind === focus);
     else {
       const hintArrow = hints.at(-1)?.arrow;
       if (hintArrow) arrows.push(hintArrow);
       if (threatNow) arrows.push(threatNow.arrow);
     }
     const sq = hints.at(-1)?.square;
-    if (sq && !showingArrows) highlights[sq] = 'hint';
+    if (sq && !arrowsOn) highlights[sq] = 'hint';
   } else {
     // during "Show me", mark the move that was just played in the line
     const m = judgedMove.current;
@@ -291,7 +293,7 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
   const state: CoachState = {
     judging,
     critical: style === 'guide' ? position0?.critical ?? null : null,
-    hints, canHint, feedback, showingArrows, paused, threat: threatNow, previewFen, report, focus,
+    hints, canHint, feedback, showingArrows: arrowsOn, paused, threat: threatNow, previewFen, report, focus,
     arrows, highlights, error,
   };
   return { ...state, reset, userMove, retry, continueGame, showMe, requestHint, setFocus };

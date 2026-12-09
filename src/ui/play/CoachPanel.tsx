@@ -120,6 +120,13 @@ export default function CoachPanel({ coach, style, yourTurn }: { coach: Coach; s
   );
 }
 
+/** "best", "good", "inaccuracies", "1 mistake"…, for the report's count badges. */
+function countLabel(l: MoveLabel, n: number): string {
+  if (l === 'best' || l === 'good') return l;
+  if (n === 1) return l;
+  return l === 'inaccuracy' ? 'inaccuracies' : `${l}s`;
+}
+
 /** End-of-game summary of a training game. */
 export function TrainingReportView({ report }: { report: TrainingReport }) {
   const b = report.biggest;
@@ -131,7 +138,7 @@ export function TrainingReportView({ report }: { report: TrainingReport }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         {LABELS.map(l => (
-          <Badge key={l} variant={l}>{report.counts[l]} {LABEL_TEXT[l].toLowerCase()}</Badge>
+          <Badge key={l} variant={l}>{report.counts[l]} {countLabel(l, report.counts[l])}</Badge>
         ))}
       </div>
       <p className="m-0 text-sm text-muted">
