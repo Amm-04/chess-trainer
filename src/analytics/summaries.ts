@@ -33,7 +33,8 @@ export interface Summary {
 /** Undated games never fall inside a date range. */
 export function applyFilter(f: GameFacts[], flt: Filter): GameFacts[] {
   return f.filter(x =>
-    (flt.includeComputer || !x.vsComputer)
+    !x.training
+    && (flt.includeComputer || !x.vsComputer)
     && (flt.site === undefined || x.site === flt.site)
     && (flt.timeClass === undefined || x.timeClass === flt.timeClass)
     && (flt.from === undefined || (x.date !== null && x.date >= flt.from))
