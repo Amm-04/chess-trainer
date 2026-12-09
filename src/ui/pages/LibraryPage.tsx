@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from '../../App';
 import type { Color } from '../../analysis/types';
 import { timeClassOf, type TimeClass } from '../../chess/timeControl';
-import { isVsComputer } from '../../analytics/facts';
+import { isTraining, isVsComputer } from '../../analytics/facts';
 import { RELOAD_INTERVAL_MS, useThrottledReload } from '../../analytics/useAccountData';
 import { endReason, userColor, type EndReason, type ImportedGame } from '../../import/pgn';
 import { loadOpenings, openingFor, type OpeningIndex } from '../../openings/lookup';
@@ -288,6 +288,7 @@ export default function LibraryPage({
                     <span className="tabular-nums sm:hidden">{formatDate(g.date)}</span>
                   </span>
                 </span>
+                {isTraining(g) && <Badge variant="accent">Training</Badge>}
                 {tc !== 'unknown' && <Badge className="hidden sm:inline-flex">{CLASS_LABEL[tc]}</Badge>}
                 {accText && <span className="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">{accText}</span>}
                 <span className="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">{formatDate(g.date)}</span>

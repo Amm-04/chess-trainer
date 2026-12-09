@@ -208,3 +208,10 @@ describe('applyFilter', () => {
     expect(ids(applyFilter(facts, { includeComputer: true, to: '2026-10-01' }))).toEqual(['a']);
   });
 });
+
+describe('applyFilter and training games', () => {
+  it('drops training games even with games vs the computer included', () => {
+    const f = [fact({ id: 'p', vsComputer: true }), fact({ id: 't', vsComputer: true, training: true })];
+    expect(applyFilter(f, { includeComputer: true }).map(x => x.id)).toEqual(['p']);
+  });
+});

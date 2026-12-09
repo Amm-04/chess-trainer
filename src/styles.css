@@ -255,6 +255,7 @@
   .board cg-board square.hl-played { background-color: rgba(229, 72, 77, 0.45); }
   .board cg-board square.hl-best { background-color: rgba(48, 164, 108, 0.45); }
   .board cg-board square.hl-mistake { background-color: rgba(247, 107, 21, 0.5); }
+  .board cg-board square.hl-hint { background-color: rgba(62, 99, 221, 0.5); }
   .board cg-board square.check {
     background: radial-gradient(ellipse at center, rgba(255, 0, 0, 1) 0%, rgba(231, 0, 0, 1) 25%,
       rgba(169, 0, 0, 0) 89%, rgba(158, 0, 0, 0) 100%);

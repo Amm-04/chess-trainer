@@ -75,6 +75,7 @@ export function usePlayGame(getEngine: () => Engine) {
   const [userColor, setUserColor] = useState<Color>('w');
   const [level, setLevel] = useState<LevelNumber>(1);
   const [resigned, setResigned] = useState(false);
+  const [training, setTraining] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [engineError, setEngineError] = useState<string | undefined>();
   const [savedGameId, setSavedGameId] = useState<string | undefined>();
@@ -82,7 +83,7 @@ export function usePlayGame(getEngine: () => Engine) {
   const abort = useRef<AbortController | null>(null);
   const gen = useRef(0);
   // Current settings, readable from async callbacks without stale closures.
-  const cfg = useRef({ color: 'w' as Color, level: 1 as LevelNumber, tc: null as TimeControl | null });
+  const cfg = useRef({ color: 'w' as Color, level: 1 as LevelNumber, tc: null as TimeControl | null, training: false });
   const [timeControl, setTimeControl] = useState<TimeControl | null>(null);
   const clock = useRef<ClockState | null>(null);
   const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -124,7 +125,7 @@ export function usePlayGame(getEngine: () => Engine) {
     for (const san of sans) replay.move(san);
     const { color, level: lvl, tc } = cfg.current;
     const me = 'You', bot = `Stockfish level ${lvl}`;
-    replay.setHeader('Event', 'Casual game');
+    replay.setHeader('Event', cfg.current.training ? 'Training game' : 'Casual game');
     replay.setHeader('Site', 'Chess Trainer');
     replay.setHeader('Date', today());
     replay.setHeader('White', color === 'w' ? me : bot);
@@ -270,6 +271,8 @@ export function usePlayGame(getEngine: () => Engine) {
       stopTicker();
       setThinking(false);
       setEngineError(e instanceof EngineError ? e.message : 'The chess engine failed.');
+    } finally {
+      if (abort.current === ctrl) abort.current = null; // no AI search in progress any more
     }
   };
 
@@ -280,18 +283,23 @@ export function usePlayGame(getEngine: () => Engine) {
     setThinking(false);
   };
 
-  const newGame = useCallback((color: Color | 'random', lvl: LevelNumber, tc: TimeControl | null) => {
+  const newGame = useCallback((
+    color: Color | 'random', lvl: LevelNumber, tc: TimeControl | null, opts: { training?: boolean } = {},
+  ) => {
     cancelSearch();
     stopTicker();
     const c: Color = color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : color;
     chess.current = new Chess();
-    cfg.current = { color: c, level: lvl, tc };
-    clock.current = tc ? createClock(tc) : null;
+    const training = !!opts.training;
+    const timeCtl = training ? null : tc; // training is always untimed
+    cfg.current = { color: c, level: lvl, tc: timeCtl, training };
+    setTraining(training);
+    clock.current = timeCtl ? createClock(timeCtl) : null;
     flagged.current = null;
     lowWarned.current = { w: false, b: false };
     clks.current = [];
     lastMove.current = undefined;
-    setTimeControl(tc);
+    setTimeControl(timeCtl);
     setUserColor(c);
     setLevel(lvl);
     setResigned(false);
@@ -319,7 +327,28 @@ export function usePlayGame(getEngine: () => Engine) {
     afterMove(move);
     setEngineError(undefined);
     refresh();
-    if (!finishIfOver()) void runEngine();
+    // in training the coach decides when the AI replies (continueGame), so a mistake can be retried
+    if (!finishIfOver() && !cfg.current.training) void runEngine();
+    return true;
+  };
+
+  /** Training: the AI replies now, if it is its move in a game still going. */
+  const continueGame = () => {
+    if (!cfg.current.training || resigned || statusOf() !== 'playing') return;
+    if (chess.current!.turn() === cfg.current.color || abort.current) return;
+    void runEngine();
+  };
+
+  /** Training: takes back the user's last move, before the AI has replied. True if it did. */
+  const takeBack = (): boolean => {
+    if (!cfg.current.training || resigned || statusOf() !== 'playing') return false;
+    const c = chess.current!;
+    const last = c.history({ verbose: true }).at(-1);
+    if (!last || last.color !== cfg.current.color || abort.current) return false;
+    c.undo();
+    const prev = c.history({ verbose: true }).at(-1);
+    lastMove.current = prev && { from: prev.from, to: prev.to };
+    refresh();
     return true;
   };
 
@@ -371,7 +400,7 @@ export function usePlayGame(getEngine: () => Engine) {
     history: chess.current!.history(),
     userColor, level, status, result: resultOf(status), thinking, engineError, savedGameId, saveError,
     clock: clockView, timeControl, lastMove: lastMove.current,
-    newGame, userMove, undo, resign,
+    training, newGame, userMove, undo, resign, continueGame, takeBack,
     pgn: () => buildPgn(resultOf(status), status),
   };
 }

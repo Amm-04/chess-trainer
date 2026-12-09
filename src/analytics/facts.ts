@@ -14,6 +14,8 @@ export interface GameFacts {
   id: string; site: ImportedGame['site']; date: string | null /* YYYY-MM-DD */; timeClass: TimeClass;
   side: Color | null; outcome: 'win' | 'loss' | 'draw' | null; userElo?: number; oppElo?: number; opponent: string;
   vsComputer: boolean; opening: Opening | null; end: EndReason;
+  /** A coached training game: retries replaced its mistakes, so it never counts in the stats. */
+  training?: true;
   /** A complete analysis of this game exists (partial analyses are ignored) and,
    *  with the side known, the user made at least one move in it. */
   analysed: boolean;
@@ -89,6 +91,11 @@ function moveStats(a: GameAnalysis, side: Color): Pick<GameFacts, 'labels' | 'er
   return { labels, errorsByPhase, motifs, examples };
 }
 
+/** A training game played here (its PGN Event says so). */
+export function isTraining(g: ImportedGame): boolean {
+  return g.source === 'play' && /^\[Event "Training game"\]$/m.test(g.pgn);
+}
+
 /** A game against an engine: played here, or the opponent's name looks like one. With the side unknown either player could be the opponent. */
 export function isVsComputer(g: ImportedGame, side: Color | null): boolean {
   if (g.source === 'play') return true;
@@ -109,6 +116,7 @@ export function gameFacts(
     side, outcome: outcomeOf(g.result, side), opponent, vsComputer,
     opening: openings ? openingFor(openings, g.sanMoves) : null, end: endReason(g), analysed,
   };
+  if (isTraining(g)) facts.training = true;
   if (side === null) return facts;
   const [mine, theirs] = side === 'w' ? [g.whiteElo, g.blackElo] : [g.blackElo, g.whiteElo];
   const userElo = elo(mine), oppElo = elo(theirs);

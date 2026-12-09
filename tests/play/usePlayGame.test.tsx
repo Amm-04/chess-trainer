@@ -462,3 +462,28 @@ describe('timeoutResult', () => {
     expect(timeoutResult('4k3/8/8/8/8/8/8/r3K2Q b - - 0 1', 'b')).toBe('1-0');
   });
 });
+
+describe('usePlayGame training', () => {
+  test('the AI waits for continueGame, takeBack restores the position, the game is untimed', async () => {
+    const engine = new ScriptedEngine(['e7e5']);
+    const { result } = renderHook(() => usePlayGame(() => engine));
+    act(() => result.current.newGame('w', 5, { initialMs: 60000, incrementMs: 0 }, { training: true }));
+    expect(result.current.training).toBe(true);
+    expect(result.current.clock).toBeNull();
+    const start = result.current.fen;
+    act(() => { result.current.userMove('e2', 'e4'); });
+    expect(result.current.history).toEqual(['e4']);
+    expect(engine.calls).toHaveLength(0);
+    let took = false;
+    act(() => { took = result.current.takeBack(); });
+    expect(took).toBe(true);
+    expect(result.current.fen).toBe(start);
+    act(() => { result.current.userMove('d2', 'd4'); });
+    act(() => result.current.continueGame());
+    await waitFor(() => expect(result.current.history).toEqual(['d4', 'e5']));
+    // the AI has replied: nothing of the user's to take back
+    act(() => { took = result.current.takeBack(); });
+    expect(took).toBe(false);
+    expect(result.current.pgn()).toContain('[Event "Training game"]');
+  });
+});

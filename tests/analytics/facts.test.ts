@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { gameFacts, phaseOf } from '../../src/analytics/facts';
+import { gameFacts, isTraining, phaseOf } from '../../src/analytics/facts';
 import type { ImportedGame } from '../../src/import/pgn';
 import type { AnalyzedMove, GameAnalysis, MoveLabel } from '../../src/analysis/types';
 import type { Motif } from '../../src/explain/types';
@@ -162,5 +162,14 @@ describe('gameFacts', () => {
     const f = gameFacts(game({ siteAccuracy: { white: 70, black: 90.1 } }), undefined, names, null);
     expect(f.siteAccuracy).toBe(90.1);
     expect(f.accuracy).toBeUndefined();
+  });
+});
+
+describe('isTraining', () => {
+  const game = (pgn: string, source: ImportedGame['source'] = 'play') => ({ source, pgn } as ImportedGame);
+  it('reads the Event tag of games played here', () => {
+    expect(isTraining(game('[Event "Training game"]\n[Site "Chess Trainer"]\n\n1. e4 *'))).toBe(true);
+    expect(isTraining(game('[Event "Casual game"]\n\n1. e4 *'))).toBe(false);
+    expect(isTraining(game('[Event "Training game"]\n\n1. e4 *', 'paste'))).toBe(false);
   });
 });
