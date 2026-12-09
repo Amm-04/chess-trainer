@@ -18,12 +18,14 @@ import { BOARD_THEMES, pieceUrl } from '../theme/boardThemes';
  * as the source of truth; chessground only shows it and reports moves.
  */
 
-export type Highlight = 'played' | 'best' | 'mistake';
+export type Highlight = 'played' | 'best' | 'mistake' | 'hint';
 
 export const ARROW_COLORS: Record<Arrow['kind'], string> = {
   played: '#e5484d',
   best: '#30a46c',
   reply: '#f76b15',
+  hint: '#3e63dd',
+  threat: '#f76b15',
 };
 
 const BRUSHES = {
@@ -31,6 +33,8 @@ const BRUSHES = {
   played: { key: 'pl', color: ARROW_COLORS.played, opacity: 0.85, lineWidth: 10 },
   best: { key: 'be', color: ARROW_COLORS.best, opacity: 0.85, lineWidth: 10 },
   reply: { key: 'rp', color: ARROW_COLORS.reply, opacity: 0.85, lineWidth: 10 },
+  hint: { key: 'hi', color: ARROW_COLORS.hint, opacity: 0.85, lineWidth: 10 },
+  threat: { key: 'th', color: ARROW_COLORS.threat, opacity: 0.85, lineWidth: 10 },
   // Planning marks (right-drag): plain green, shift red, alt blue, shift+alt yellow, as on lichess.
   green: { key: 'g', color: '#15781B', opacity: 1, lineWidth: 10 },
   red: { key: 'r', color: '#882020', opacity: 1, lineWidth: 10 },
