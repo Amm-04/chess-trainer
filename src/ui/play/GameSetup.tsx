@@ -2,6 +2,7 @@ import { useState, type ReactNode, type Ref } from 'react';
 import type { Color } from '../../analysis/types';
 import { PRESETS, type Preset, type TimeControl } from '../../chess/timeControl';
 import type { LevelNumber } from '../../engine/levels';
+import type { CoachStyle } from '../../train/coach';
 import { Button } from '../kit/Button';
 import { cn } from '../kit/cn';
 import { Slider } from '../kit/Slider';
@@ -15,15 +16,18 @@ export interface SetupValue {
   customIncrement: number;
   color: ColorChoice;
   level: LevelNumber;
+  /** A normal game, or training with a coach (always untimed). */
+  mode: 'play' | 'train';
+  coach: CoachStyle;
 }
 
 export const DEFAULT_SETUP: SetupValue = {
-  tcId: 'unlimited', customMinutes: 10, customIncrement: 0, color: 'w', level: 1,
+  tcId: 'unlimited', customMinutes: 10, customIncrement: 0, color: 'w', level: 1, mode: 'play', coach: 'guide',
 };
 
 /** The time control a setup describes; null for Unlimited. */
 export function setupTimeControl(v: SetupValue): TimeControl | null {
-  if (v.tcId === 'unlimited') return null;
+  if (v.mode === 'train' || v.tcId === 'unlimited') return null;
   if (v.tcId === 'custom') return { initialMs: v.customMinutes * 60000, incrementMs: v.customIncrement * 1000 };
   return PRESETS.find(p => p.id === v.tcId)?.tc ?? null;
 }
@@ -48,6 +52,12 @@ export const LEVEL_HINTS: Record<LevelNumber, string> = {
   9: 'Expert. Hard to outcalculate.',
   10: 'Full-strength Stockfish.',
 };
+
+const COACH_STYLES: { value: CoachStyle; label: string; hint: string }[] = [
+  { value: 'guide', label: 'Guide', hint: 'Warns you at critical moments, gives hints, and lets you retry any inaccuracy.' },
+  { value: 'coach', label: 'Coach', hint: 'Comments on every move, hints when you ask, retry on mistakes and blunders.' },
+  { value: 'quiet', label: 'Quiet', hint: 'Just rates your moves. The full picture is in the report at the end.' },
+];
 
 const COLORS: { value: ColorChoice; label: string }[] = [
   { value: 'w', label: 'White' },
@@ -128,9 +138,43 @@ interface Props {
 export default function GameSetup({ value, onChange, onStart, startRef }: Props) {
   const set = (patch: Partial<SetupValue>) => onChange({ ...value, ...patch });
 
+  const train = value.mode === 'train';
+
   return (
     <section aria-label="Game setup" className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-4 md:p-5">
-      <div role="group" aria-labelledby="setup-tc" className="flex flex-col gap-2.5">
+      <div role="group" aria-label="Mode" className="grid grid-cols-2 gap-1.5">
+        <Choice pressed={!train} onClick={() => set({ mode: 'play' })}>Play</Choice>
+        <Choice pressed={train} onClick={() => set({ mode: 'train' })}>Train with a coach</Choice>
+      </div>
+
+      {train && (
+        <div role="group" aria-labelledby="setup-coach" className="flex flex-col gap-2.5">
+          <SectionLabel id="setup-coach">Coach</SectionLabel>
+          <div className="flex flex-col gap-1.5">
+            {COACH_STYLES.map(s => (
+              <button
+                key={s.value}
+                type="button"
+                aria-pressed={value.coach === s.value}
+                onClick={() => set({ coach: s.value })}
+                className={cn(
+                  'flex cursor-pointer flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left',
+                  'transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                  value.coach === s.value
+                    ? 'border-accent bg-accent/14'
+                    : 'border-line bg-raised hover:border-line-strong',
+                )}
+              >
+                <span className="text-sm font-semibold text-fg">{s.label}</span>
+                <span className="text-xs text-muted">{s.hint}</span>
+              </button>
+            ))}
+          </div>
+          <p className="m-0 text-xs text-subtle">Training games are untimed and don't count in your Account stats.</p>
+        </div>
+      )}
+
+      {!train && <div role="group" aria-labelledby="setup-tc" className="flex flex-col gap-2.5">
         <SectionLabel id="setup-tc">Time control</SectionLabel>
         {GROUPS.map(g => (
           <div key={g.cls} className="grid grid-cols-[4.75rem_1fr] items-center gap-2">
@@ -154,7 +198,7 @@ export default function GameSetup({ value, onChange, onStart, startRef }: Props)
               onValue={n => set({ customIncrement: n })} />
           </div>
         )}
-      </div>
+      </div>}
 
       <div role="group" aria-labelledby="setup-color" className="flex flex-col gap-2.5">
         <SectionLabel id="setup-color">Play as</SectionLabel>
@@ -189,7 +233,9 @@ export default function GameSetup({ value, onChange, onStart, startRef }: Props)
         <p className="m-0 text-xs text-muted" aria-live="polite">{LEVEL_HINTS[value.level]}</p>
       </div>
 
-      <Button ref={startRef} variant="primary" className="h-11 w-full text-[15px]" onClick={onStart}>New game</Button>
+      <Button ref={startRef} variant="primary" className="h-11 w-full text-[15px]" onClick={onStart}>
+        {train ? 'Start training' : 'New game'}
+      </Button>
     </section>
   );
 }

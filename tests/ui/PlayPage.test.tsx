@@ -185,3 +185,37 @@ describe('PlayPage', () => {
     expect(screen.getByText('Full-strength Stockfish.')).toBeInTheDocument();
   });
 });
+
+describe('PlayPage training', () => {
+  /** Answers every position with its first legal move at 0.00. */
+  class FirstMoveEngine implements Engine {
+    async analyse(fen: string) {
+      const { Chess } = await import('chess.js');
+      const m = new Chess(fen).moves({ verbose: true })[0];
+      return m ? [{ multipv: 1, depth: 14, eval: { cp: 0 }, pv: [m.from + m.to] }] : [];
+    }
+    async bestMove(fen: string) { return (await this.analyse(fen))[0]?.pv[0] ?? null; }
+    setOption() {}
+    newGame() {}
+    dispose() {}
+  }
+
+  test('Train hides the clock choices, shows coach styles, and the coach rates your move', async () => {
+    render(<PlayPage engine={() => new FirstMoveEngine()} navigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Train with a coach' }));
+    expect(screen.queryByRole('button', { name: 'Unlimited' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guide/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Quiet/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Coach/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start training' }));
+
+    expect(screen.getByRole('heading', { name: 'Training' })).toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: 'Coach' });
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Hint' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('play f3'));
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Move list' })).toHaveTextContent(/f3.*\S/));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Coach' })).getByText(/move/i)).toBeInTheDocument());
+  });
+});

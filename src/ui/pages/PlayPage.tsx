@@ -6,6 +6,8 @@ import type { TimeControl } from '../../chess/timeControl';
 import type { Engine } from '../../engine/engine';
 import { useHoldEngine } from '../../engine/foreground';
 import { usePlayGame, type PlayStatus } from '../../play/usePlayGame';
+import type { CoachStyle } from '../../train/coach';
+import { useCoach } from '../../train/useCoach';
 import { useSettings } from '../../storage/SettingsContext';
 import Board from '../components/Board';
 import { Button } from '../kit/Button';
@@ -15,6 +17,7 @@ import {
 } from '../kit/Dialog';
 import { CopyIcon, FlagIcon, FlipIcon, UndoIcon, VolumeIcon, VolumeOffIcon } from '../kit/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../kit/Tooltip';
+import CoachPanel, { TrainingReportView } from '../play/CoachPanel';
 import GameSetup, { DEFAULT_SETUP, setupTimeControl, type SetupValue } from '../play/GameSetup';
 import PlayerBar from '../play/PlayerBar';
 import PlayMoveList from '../play/PlayMoveList';
@@ -61,6 +64,8 @@ interface Props { engine: () => Engine; navigate: (page: Page) => void }
 
 export default function PlayPage({ engine, navigate }: Props) {
   const game = usePlayGame(engine);
+  const [coachStyle, setCoachStyle] = useState<CoachStyle>('guide');
+  const coach = useCoach(game, coachStyle, engine);
   const [settings, patchSettings] = useSettings();
   const [setup, setSetup] = useState<SetupValue>(DEFAULT_SETUP);
   const [flipped, setFlipped] = useState(false);
@@ -93,7 +98,9 @@ export default function PlayPage({ engine, navigate }: Props) {
   const start = () => {
     setFlipped(false);
     setGameNo(n => n + 1);
-    game.newGame(setup.color, setup.level, setupTimeControl(setup));
+    coach.reset();
+    setCoachStyle(setup.coach);
+    game.newGame(setup.color, setup.level, setupTimeControl(setup), { training: setup.mode === 'train' });
   };
 
   const copyPgn = async () => {
@@ -139,7 +146,12 @@ export default function PlayPage({ engine, navigate }: Props) {
 
   const statusLine = !started ? ''
     : over ? `${outcome!.headline}, ${game.result}`
-    : game.thinking ? 'Stockfish is thinking' : game.engineError ? '' : 'Your move';
+    : game.thinking ? 'Stockfish is thinking' : game.engineError ? ''
+    : coach.judging ? 'The coach is looking at your move'
+    : coach.paused ? 'Paused: try again or continue'
+    : 'Your move';
+  const training = started && game.training;
+  const yourTurn = playing && !game.thinking && game.fen.split(' ')[1] === game.userColor;
 
   return (
     <div className="mx-auto grid w-full max-w-[1320px] gap-5 md:gap-6 md:p-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:gap-8">
@@ -150,12 +162,14 @@ export default function PlayPage({ engine, navigate }: Props) {
         {bar(topColor, 'top')}
         <div className="[&_.board]:max-w-none [&_.board]:rounded-none">
           <Board
-            fen={game.fen}
+            fen={coach.previewFen ?? game.fen}
             orientation={orientation}
-            onMove={(f, t, p) => game.userMove(f, t, p)}
-            draggable={playing}
+            onMove={(f, t, p) => coach.userMove(f, t, p)}
+            draggable={playing && !coach.paused && !coach.judging && !coach.previewFen}
             playerColor={game.userColor === 'w' ? 'white' : 'black'}
-            lastMove={game.lastMove}
+            lastMove={coach.previewFen ? undefined : game.lastMove}
+            arrows={coach.arrows}
+            highlights={coach.highlights}
           />
         </div>
         {bar(other(topColor), 'bottom')}
@@ -163,7 +177,7 @@ export default function PlayPage({ engine, navigate }: Props) {
 
       <aside className="flex min-w-0 flex-col gap-4 px-4 pb-6 md:px-0 md:pb-0" aria-label="Game panel">
         <header className="flex items-center justify-between gap-2">
-          <h1 className="m-0 text-xl font-bold tracking-tight">Play Stockfish</h1>
+          <h1 className="m-0 text-xl font-bold tracking-tight">{training ? 'Training' : 'Play Stockfish'}</h1>
           <div className="flex items-center gap-1">
             <IconButton label="Flip board" hint="Flip board (F)" onClick={() => setFlipped(f => !f)}>
               <FlipIcon />
@@ -178,6 +192,11 @@ export default function PlayPage({ engine, navigate }: Props) {
             </IconButton>
           </div>
         </header>
+
+        {training && playing && <CoachPanel coach={coach} style={coachStyle} yourTurn={yourTurn} />}
+        {training && over && coach.report && (
+          <div className="rounded-lg border border-line bg-surface p-4"><TrainingReportView report={coach.report} /></div>
+        )}
 
         {started && (
           <section aria-label="Current game" className="flex flex-col rounded-lg border border-line bg-surface">
@@ -216,7 +235,7 @@ export default function PlayPage({ engine, navigate }: Props) {
                   </DialogContent>
                 </Dialog>
               )}
-              {playing && !timed && (
+              {playing && !timed && !training && (
                 <Button size="sm" onClick={game.undo} disabled={game.history.length === 0}><UndoIcon />Undo</Button>
               )}
               <Button size="sm" onClick={copyPgn} disabled={game.history.length === 0}><CopyIcon />Copy PGN</Button>
@@ -244,6 +263,7 @@ export default function PlayPage({ engine, navigate }: Props) {
               <DialogTitle className="text-3xl font-bold tracking-tight">{outcome.headline}</DialogTitle>
               <DialogDescription>{outcome.reason}</DialogDescription>
             </DialogHeader>
+            {training && coach.report && <TrainingReportView report={coach.report} />}
             {game.saveError && <p role="alert" className="m-0 text-sm text-danger-fg">{game.saveError}</p>}
             <DialogFooter className="flex-col-reverse justify-center sm:flex-row">
               <DialogClose asChild><Button>New game</Button></DialogClose>
