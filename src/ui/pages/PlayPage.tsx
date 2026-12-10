@@ -238,6 +238,14 @@ export default function PlayPage({ engine, navigate }: Props) {
               {playing && !timed && !training && (
                 <Button size="sm" onClick={game.undo} disabled={game.history.length === 0}><UndoIcon />Undo</Button>
               )}
+              {playing && training && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button size="sm" onClick={coach.undo} disabled={!coach.canUndo}><UndoIcon />Undo</Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Take back your last move and see the best one</TooltipContent>
+                </Tooltip>
+              )}
               <Button size="sm" onClick={copyPgn} disabled={game.history.length === 0}><CopyIcon />Copy PGN</Button>
               {over && savedId && (
                 <Button size="sm" variant="ghost" className="ml-auto"

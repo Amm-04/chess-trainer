@@ -212,7 +212,7 @@ describe('PlayPage training', () => {
     expect(screen.getByRole('heading', { name: 'Training' })).toBeInTheDocument();
     const panel = screen.getByRole('region', { name: 'Coach' });
     await waitFor(() => expect(within(panel).getByRole('button', { name: 'Hint' })).toBeEnabled());
-    expect(screen.queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Undo/ })).toBeDisabled(); // nothing to take back yet
 
     fireEvent.click(screen.getByText('play f3'));
     await waitFor(() => expect(screen.getByRole('list', { name: 'Move list' })).toHaveTextContent(/f3.*\S/));
