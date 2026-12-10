@@ -93,4 +93,22 @@ describe('useCoach', () => {
     expect(result.current.coach.arrows).toEqual([{ from: 'e2', to: 'e4', kind: 'hint' }]);
     expect(result.current.coach.canHint).toBe(false);
   });
+
+  test('Undo takes back your move and the reply, then shows the best move with a green arrow', async () => {
+    const { result } = setup('quiet', { cp: -150 });
+    await waitFor(() => expect(result.current.coach.canUndo).toBe(false));
+    act(() => { result.current.coach.userMove('f2', 'f3'); });
+    await waitFor(() => expect(result.current.game.history).toHaveLength(2)); // quiet never pauses
+    expect(result.current.coach.canUndo).toBe(true);
+    act(() => result.current.coach.undo());
+    expect(result.current.game.history).toEqual([]);
+    await waitFor(() => expect(result.current.coach.best).toEqual({ san: 'e4', text: "The engine's best move here is e4." }));
+    expect(result.current.coach.arrows).toEqual([{ from: 'e2', to: 'e4', kind: 'best' }]);
+    act(() => { result.current.coach.userMove('e2', 'e4'); });
+    expect(result.current.coach.best).toBeNull();
+    await waitFor(() => expect(result.current.game.history).toEqual(['e4', 'e5']));
+    act(() => result.current.game.resign());
+    await waitFor(() => expect(result.current.coach.report?.retries).toBe(1));
+    expect(result.current.coach.report?.counts.mistake).toBe(1); // the first try stays in the report
+  });
 });

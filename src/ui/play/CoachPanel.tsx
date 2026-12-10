@@ -94,6 +94,11 @@ export default function CoachPanel({ coach, style, yourTurn }: { coach: Coach; s
 
       {yourTurn && !coach.paused && !coach.judging && (
         <>
+          {coach.best && (
+            <Callout tone="info" title={`Best move here: ${coach.best.san}`}>
+              The green arrow shows it. Play it to follow the engine's line, or try your own idea.
+            </Callout>
+          )}
           {coach.threat && <Callout tone="danger" title="Watch out">{coach.threat.text}</Callout>}
           {coach.critical && <Callout tone="warn" title={coach.critical.message} />}
           {coach.hints.length > 0 && (

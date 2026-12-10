@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { useEffect, useRef, useState } from 'react';
 import type { AnalyzedMove, Color, EngineLine } from '../analysis/types';
-import { playLine, uciToSquares } from '../chess/notation';
+import { playLine, uciToSan, uciToSquares } from '../chess/notation';
 import type { Engine } from '../engine/engine';
 import type { Arrow } from '../explain/types';
 import type { usePlayGame } from '../play/usePlayGame';
@@ -18,6 +18,9 @@ const SHOW_PLIES = 6;
 const SHOW_STEP_MS = 800;
 
 const isAbort = (e: unknown) => (e as { name?: string })?.name === 'AbortError';
+function sanOf(fen: string, uci: string): string | null {
+  try { return uciToSan(fen, uci); } catch { return null; }
+}
 const sideOf = (fen: string): Color => (fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
 /** Ply number (1 = White's first move) of the move about to be played from `fen`. */
@@ -50,6 +53,9 @@ export interface CoachState {
   arrows: Arrow[];
   highlights: Partial<Record<string, Highlight>>;
   error: string | null;
+  /** After an Undo: the engine's best move in the position you went back to. */
+  best: { san: string; text: string } | null;
+  canUndo: boolean;
 }
 
 /**
@@ -82,6 +88,8 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
   const [previewFen, setPreviewFen] = useState<string | null>(null);
   const [focus, setFocus] = useState<Arrow['kind'] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Set by Undo: show the best move in the position the user went back to, until they move. */
+  const [showBest, setShowBest] = useState(false);
 
   const search = (fen: string, multiPV: number) =>
     getEngine().analyse(fen, { ...COACH_SEARCH, multiPV }, undefined, abort.current.signal);
@@ -123,6 +131,7 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
     setThreat(null);
     setFocus(null);
     setError(null);
+    setShowBest(false);
   };
 
   useEffect(() => () => { gen.current++; abort.current.abort(); stopShow(); }, []);
@@ -177,6 +186,7 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
     if (!g.userMove(from, to, promotion)) return false;
     const myGen = gen.current;
     const ply = plyAt(fenBefore);
+    setShowBest(false);
     setFeedback(null);
     setShowingArrows(false);
     setFocus(null);
@@ -223,6 +233,26 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
     setPosition(null);
   };
 
+  const userPlies = game.history.length - (game.userColor === 'b' ? 1 : 0); // the AI's first move stays
+  const canUndo = game.training && game.status === 'playing' && !judging && !previewFen && userPlies > 0;
+
+  /**
+   * Takes back the user's last move (and the AI's reply, if made), paused or not, and shows the
+   * engine's best move in that position. Counts as a retry in the report.
+   */
+  const undo = () => {
+    if (!canUndo) return;
+    stopShow();
+    gameRef.current.undo();
+    counters.current.retries++;
+    setPaused(false);
+    setFeedback(null);
+    setShowingArrows(false);
+    setFocus(null);
+    setPosition(null);
+    setShowBest(true);
+  };
+
   const continueGame = () => {
     if (!paused) return;
     stopShow();
@@ -264,6 +294,12 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
     setHintsShown(n => n + 1);
   };
 
+  const bestUci = showBest && position0 ? position0.lines[0]?.pv[0] : undefined;
+  const bestSan = bestUci ? sanOf(position0!.fen, bestUci) : null;
+  const best = bestUci && bestSan
+    ? { san: bestSan, text: `The engine's best move here is ${bestSan}.`, arrow: { ...uciToSquares(bestUci), kind: 'best' as const } }
+    : null;
+
   const threatNow = style !== 'quiet' && threat?.fen === game.fen && userTurn ? threat.threat : null;
 
   // the feedback's arrows belong to the position right after the user's move: they go once the AI replies
@@ -273,8 +309,9 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
   if (!previewFen) {
     if (arrowsOn && feedback) arrows = feedback.arrows.filter(a => focus === null || a.kind === focus);
     else {
+      if (best) arrows.push(best.arrow);
       const hintArrow = hints.at(-1)?.arrow;
-      if (hintArrow) arrows.push(hintArrow);
+      if (hintArrow && !best) arrows.push(hintArrow);
       if (threatNow) arrows.push(threatNow.arrow);
     }
     const sq = hints.at(-1)?.square;
@@ -295,6 +332,7 @@ export function useCoach(game: Game, style: CoachStyle, getEngine: () => Engine)
     critical: style === 'guide' ? position0?.critical ?? null : null,
     hints, canHint, feedback, showingArrows: arrowsOn, paused, threat: threatNow, previewFen, report, focus,
     arrows, highlights, error,
+    best: best && { san: best.san, text: best.text }, canUndo,
   };
-  return { ...state, reset, userMove, retry, continueGame, showMe, requestHint, setFocus };
+  return { ...state, reset, userMove, retry, continueGame, showMe, requestHint, setFocus, undo };
 }
